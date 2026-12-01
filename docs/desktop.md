@@ -1,0 +1,86 @@
+# Desktop app
+
+Rust + GPUI 0.2 (Zed's UI framework), SQLite (bundled), Convex Rust client.
+
+```
+apps/desktop/src
+├── main.rs          CLI, single instance, window options
+├── app.rs           root view: notes, header, overview, login, swipe, merge
+├── editor/
+│   ├── buffer.rs    text model: selection, undo/redo, line operations (tested)
+│   ├── markdown.rs  live markdown per line, display↔source mapping (tested)
+│   └── view.rs      GPUI element: layout, painting, input/IME, mouse, scroll
+├── store.rs         SQLite
+├── sync.rs          Convex engine (tokio)
+├── auth.rs          loopback sign-in + JWT
+├── ipc.rs           unix socket for --toggle, GNOME shortcut installer
+├── config.rs
+└── theme.rs         light theme (colors, fonts, sizes)
+```
+
+`cargo test` runs the buffer / markdown / store tests.
+
+## Features
+
+- Light theme, dotted background, 3 px scrollbar.
+- Live Markdown: the line(s) under the caret show raw syntax (dimmed), every
+  other line hides it. Headings, **bold**, *italic*, ~~strike~~, `code`,
+  links, bullet / ordered lists, `- [ ]` tasks (click to toggle), quotes,
+  fenced code blocks. Tables and images are out of scope.
+- Header appears on hover: overview, sync status + position, new note, reduce.
+  Drag the header to move the window.
+- Overview: every note as a card; click to open, × to delete, + to create.
+- Notes are ordered by creation; swiping past the last note creates a new
+  one; leaving an empty note deletes it.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Super+Shift+N | open / reduce (global, via GNOME custom shortcut) |
+| Two-finger horizontal swipe, Ctrl+Alt+←/→, Ctrl+PgUp/PgDn | previous / next note |
+| Ctrl+scroll down / up, Ctrl+O, header grid button | overview / back |
+| Esc | close overview |
+| Ctrl+N | new note |
+| Ctrl+Shift+Backspace | delete note |
+| Ctrl+Shift+↑/↓ | move line(s) up / down |
+| Shift+Alt+↑/↓ | duplicate line(s) up / down |
+| Ctrl+L | select line (repeat to extend) |
+| Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y | undo / redo |
+| Ctrl+C / X / V | copy / cut / paste (no selection = whole line) |
+| Ctrl+B / Ctrl+I | bold / italic |
+| Ctrl+Enter | toggle task checkbox |
+| Tab / Shift+Tab | indent / outdent (lists, selections) |
+| Ctrl+←/→, Ctrl+Backspace/Delete | word movement / deletion |
+| Ctrl+click | open link |
+| Ctrl+Q | quit |
+
+## "Reduce"
+
+GPUI on Linux exits when its last window closes, and GNOME doesn't let an app
+raise its own minimised window without an activation token. So *reduce*
+saves and exits, and `scriba --toggle` relaunches it (startup is instant,
+notes live in SQLite; unsynced edits are pushed on next launch). The global
+hotkey is a GNOME custom shortcut running `scriba --toggle`, installed with
+`scriba --install-shortcut`.
+
+## Platform limitations & roadmap
+
+| Feature | GNOME (Wayland) — now | Plan for other platforms |
+| --- | --- | --- |
+| Always on top | ❌ not available to Wayland clients on Mutter | KDE / Sway / Hyprland: `wlr-layer-shell` overlay surface. macOS: `NSPanel` floating level. Windows: `HWND_TOPMOST`. |
+| Bottom-right placement | ❌ compositor chooses the position | layer-shell anchors (bottom+right, margin); macOS/Windows set the frame directly |
+| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey`; Windows `RegisterHotKey` |
+| Pinch to overview | ❌ GPUI 0.2 doesn't receive Wayland pinch gestures → Ctrl+scroll / Ctrl+O / button | wire `zwp_pointer_gestures` (or upgrade GPUI when it lands); macOS magnify events |
+| Hide instead of exit | ❌ (see "Reduce") | macOS/Windows can hide the window and keep sync running |
+
+**Workaround on GNOME:** `SCRIBA_X11=1 scriba` runs the app through XWayland
+as a notification-type window: it opens in the bottom-right corner and stays
+above other windows (Mutter honours both for X11 clients). Text is slightly
+less crisp on fractional scaling.
+
+## Later
+
+- Dark theme; keyring storage for the session; resizing handles for the
+  client-side-decorated window; search; share-link UI on desktop (the website
+  already has it).

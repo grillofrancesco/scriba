@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.local
+.env*.local
+dist/
+.output/
+.vinxi/
+.tanstack/
+apps/desktop/target/
+*.log
+.DS_Store

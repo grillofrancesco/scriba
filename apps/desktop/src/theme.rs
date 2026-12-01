@@ -1,0 +1,80 @@
+//! Light theme (antinote-inspired). Dark theme can come later.
+
+use gpui::{Hsla, Rgba, rgb, rgba};
+
+pub const UI_FONT: &str = "Adwaita Sans";
+pub const MONO_FONT: &str = "JetBrains Mono";
+
+pub const FONT_SIZE: f32 = 15.0;
+pub const LINE_HEIGHT: f32 = 1.55;
+pub const PAD_X: f32 = 22.0;
+pub const PAD_TOP: f32 = 40.0;
+pub const PAD_BOTTOM: f32 = 28.0;
+
+pub const WINDOW_W: f32 = 380.0;
+pub const WINDOW_H: f32 = 460.0;
+pub const WINDOW_MARGIN: f32 = 24.0;
+pub const HEADER_H: f32 = 34.0;
+pub const DOT_SPACING: f32 = 18.0;
+
+fn c(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+fn ca(hex: u32) -> Hsla {
+    rgba(hex).into()
+}
+
+pub fn bg() -> Hsla {
+    c(0xfbfaf7)
+}
+pub fn dots() -> Hsla {
+    c(0xe2ded5)
+}
+pub fn ink() -> Hsla {
+    c(0x26241f)
+}
+pub fn muted() -> Hsla {
+    c(0x8a867c)
+}
+pub fn marker() -> Hsla {
+    c(0xbab5a9)
+}
+pub fn accent() -> Hsla {
+    c(0x3d6fd8)
+}
+pub fn code_bg() -> Hsla {
+    c(0xf0ede6)
+}
+pub fn selection() -> Hsla {
+    ca(0x3d6fd833)
+}
+pub fn border() -> Hsla {
+    c(0xe7e4dc)
+}
+pub fn scrollbar() -> Hsla {
+    ca(0x26241f30)
+}
+pub fn header_bg() -> Rgba {
+    rgba(0xfbfaf7ee)
+}
+pub fn ok() -> Hsla {
+    c(0x3aa267)
+}
+pub fn warn() -> Hsla {
+    c(0xd08a2c)
+}
+pub fn error() -> Hsla {
+    c(0xc4473a)
+}
+pub fn hover() -> Hsla {
+    ca(0x26241f10)
+}
+
+pub fn heading_size(level: u8) -> f32 {
+    match level {
+        1 => 22.0,
+        2 => 19.0,
+        3 => 17.0,
+        _ => FONT_SIZE,
+    }
+}

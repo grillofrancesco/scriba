@@ -1,0 +1,24 @@
+{
+  "name": "scriba",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "convex:dev": "convex dev",
+    "convex:deploy": "convex deploy",
+    "web:dev": "bun --cwd apps/web dev",
+    "web:prod": "bun --cwd apps/web dev --mode prod",
+    "typecheck": "tsc -p convex --noEmit"
+  },
+  "dependencies": {
+    "@convex-dev/better-auth": "0.13.1",
+    "better-auth": "~1.7.28",
+    "convex": "^1.51.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^5.9"
+  }
+}
