@@ -11,17 +11,16 @@ Lightweight notes that sync across devices — an antinote-style scratchpad.
 
 ## Quick start
 
+The backend is the Convex prod deployment, always online.
+
 ```bash
 bun install
 
-# 1. backend — first run asks you to log in and create/select a project
-bunx convex dev
+# desktop app
+cd apps/desktop && cargo build --release && ./target/release/scriba
 
-# 2. website on http://localhost:3001
-bun run web:dev
-
-# 3. desktop app
-cd apps/desktop && cargo run --release
+# website on http://localhost:3001 (needed to sign in the desktop app)
+bun run web:prod
 ```
 
 One-time setup (Google OAuth client, Convex env vars, desktop config) is in
@@ -29,7 +28,7 @@ One-time setup (Google OAuth client, Convex env vars, desktop config) is in
 
 ## Docs
 
-- [docs/dev.md](docs/dev.md) — **run the dev servers and the desktop app**
+- [docs/instructions.md](docs/instructions.md) — **run the desktop app and the website**
 - [docs/setup.md](docs/setup.md) — configuration step by step
 - [docs/architecture.md](docs/architecture.md) — data model, sync, auth flow
 - [docs/desktop.md](docs/desktop.md) — desktop features, shortcuts, platform limitations & roadmap
