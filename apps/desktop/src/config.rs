@@ -4,7 +4,7 @@
 //! {
 //!   "convex_url": "https://xxx.convex.cloud",
 //!   "convex_site_url": "https://xxx.convex.site",
-//!   "web_url": "http://localhost:3001"
+//!   "web_url": "http://localhost:3010"
 //! }
 //! ```
 
@@ -49,7 +49,7 @@ impl Config {
                 .map(|u| u.replace(".convex.cloud", ".convex.site"));
         }
         if cfg.web_url.is_none() {
-            cfg.web_url = Some("http://localhost:3001".into());
+            cfg.web_url = Some("http://localhost:3010".into());
         }
         cfg
     }

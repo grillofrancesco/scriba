@@ -24,7 +24,7 @@ Notes sync with Convex directly; nothing else needs to run.
 (below), then click **Sign in with Google** in the app. A browser tab opens, and
 once it says "Scriba is signed in" you can stop the website again.
 
-### Website — http://localhost:3001
+### Website — http://localhost:3010
 
 ```bash
 bun run web:prod
@@ -46,7 +46,7 @@ deploying them. Three terminals:
 
 ```bash
 bunx convex dev        # 1. pushes every change in convex/ to dev; leave it open
-bun run web:dev        # 2. website on http://localhost:3001, against dev
+bun run web:dev        # 2. website on http://localhost:3010, against dev
 cd apps/desktop        # 3. desktop against dev
 SCRIBA_CONVEX_URL=https://agreeable-jay-280.eu-west-1.convex.cloud cargo run
 ```
@@ -67,7 +67,7 @@ cargo test                      # editor / markdown / store unit tests
 ## Checking sync
 
 1. Type in the desktop app.
-2. The note appears on http://localhost:3001 within ~1 s; the header dot in the
+2. The note appears on http://localhost:3010 within ~1 s; the header dot in the
    desktop app is green when connected, and the website shows a green "live" badge.
 
 ## Troubleshooting
@@ -75,7 +75,7 @@ cargo test                      # editor / markdown / store unit tests
 | Problem | Fix |
 | --- | --- |
 | Google says "Access blocked" | Google Cloud Console → Google Auth Platform → Audience → add your Gmail as a test user |
-| `redirect_uri_mismatch` | the redirect URI must be exactly `http://localhost:3001/api/auth/callback/google` |
+| `redirect_uri_mismatch` | the redirect URI must be exactly `http://localhost:3010/api/auth/callback/google` |
 | Desktop stuck on "Waiting for browser…" | the website isn't running |
 | Desktop says "Session expired" | start the website and sign in again (signing out on the website also signs out the desktop) |
 | Status line shows "Not synced (…)" | the server refused that note (e.g. too large); edit it to retry |

@@ -19,7 +19,7 @@ bun install
 # desktop app
 cd apps/desktop && cargo build --release && ./target/release/scriba
 
-# website on http://localhost:3001 (needed to sign in the desktop app)
+# website on http://localhost:3010 (needed to sign in the desktop app)
 bun run web:prod
 ```
 

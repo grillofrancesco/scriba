@@ -76,7 +76,7 @@ a CRDT (Loro / yrs) can replace LWW later without changing the tables much.
 - Website: standard Better Auth + Convex setup (cookie session, Google).
 - Desktop (`apps/desktop/src/auth.rs`):
   1. listens on `127.0.0.1:<random port>`
-  2. opens `http://localhost:3001/desktop-auth?port=…&state=…`
+  2. opens `http://localhost:3010/desktop-auth?port=…&state=…`
   3. the page signs in with Google if needed, mints a Better Auth
      **one-time token** and redirects to the loopback callback
   4. the app exchanges it at `<site>/api/auth/one-time-token/verify` for a
