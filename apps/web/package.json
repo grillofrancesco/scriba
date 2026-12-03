@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev --port 3001",
+    "dev": "vite dev --port 3010",
     "build": "vite build",
     "typecheck": "tsc --noEmit"
   },

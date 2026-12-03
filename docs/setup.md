@@ -13,7 +13,7 @@ Add the variables the website needs to the same file (replace `<name>`):
 ```dotenv
 VITE_CONVEX_URL=https://<name>.convex.cloud
 VITE_CONVEX_SITE_URL=https://<name>.convex.site
-VITE_SITE_URL=http://localhost:3001
+VITE_SITE_URL=http://localhost:3010
 ```
 
 ## 2. Google OAuth client
@@ -21,15 +21,15 @@ VITE_SITE_URL=http://localhost:3001
 In [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials):
 
 1. *Create credentials → OAuth client ID → Web application*
-2. **Authorized JavaScript origins**: `http://localhost:3001`
-3. **Authorized redirect URIs**: `http://localhost:3001/api/auth/callback/google`
+2. **Authorized JavaScript origins**: `http://localhost:3010`
+3. **Authorized redirect URIs**: `http://localhost:3010/api/auth/callback/google`
 4. (OAuth consent screen: "External", add yourself as a test user.)
 
 ## 3. Convex environment variables
 
 ```bash
 bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
-bunx convex env set SITE_URL http://localhost:3001
+bunx convex env set SITE_URL http://localhost:3010
 bunx convex env set GOOGLE_CLIENT_ID <client id>
 bunx convex env set GOOGLE_CLIENT_SECRET <client secret>
 ```
@@ -37,7 +37,7 @@ bunx convex env set GOOGLE_CLIENT_SECRET <client secret>
 ## 4. Website
 
 ```bash
-bun run web:dev      # http://localhost:3001
+bun run web:dev      # http://localhost:3010
 ```
 
 ## 5. Desktop
@@ -47,7 +47,7 @@ Create `~/.config/scriba/config.json`:
 ```json
 {
   "convex_url": "https://<name>.convex.cloud",
-  "web_url": "http://localhost:3001"
+  "web_url": "http://localhost:3010"
 }
 ```
 
@@ -68,7 +68,7 @@ Without an account: `SCRIBA_OFFLINE=1 cargo run` keeps notes local only.
 ## 6. Production (desktop without `convex dev`)
 
 The production deployment is `ceaseless-guineapig-532`. It has the same env
-vars as dev (its own `BETTER_AUTH_SECRET`, `SITE_URL=http://localhost:3001`,
+vars as dev (its own `BETTER_AUTH_SECRET`, `SITE_URL=http://localhost:3010`,
 the same Google client — the redirect URI is the same localhost one).
 
 ```bash
@@ -80,7 +80,7 @@ The desktop points at prod in `~/.config/scriba/config.json`:
 ```json
 {
   "convex_url": "https://ceaseless-guineapig-532.eu-west-1.convex.cloud",
-  "web_url": "http://localhost:3001"
+  "web_url": "http://localhost:3010"
 }
 ```
 
