@@ -23,8 +23,9 @@ apps/desktop/src
 ## Features
 
 - Light theme, dotted background, 3 px scrollbar.
-- Live Markdown: the line(s) under the caret show raw syntax (dimmed), every
-  other line hides it. Headings, **bold**, `_italic_`, ~~strike~~, `code`,
+- Live Markdown: formatting applies as soon as a span is closed; its syntax
+  shows (dimmed) only while the caret touches it. Headings, `*bold*`,
+  `_italic_`, ~~strike~~, `code`,
   links, bullet / ordered lists, `- [ ]` tasks (click to toggle), quotes,
   fenced code blocks. Tables and images are out of scope.
 - Header appears on hover: overview, sync status + position, new note, reduce.

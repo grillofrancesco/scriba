@@ -77,9 +77,10 @@ function parseBlocks(src: string): Block[] {
   return blocks;
 }
 
-// italic is `_x_` only, and not inside words (snake_case stays plain)
+// bold is `*x*`, italic `_x_` (not inside words, so snake_case stays plain);
+// doubled `**` / `__` are plain text
 const INLINE_RE =
-  /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(~~[^~]+~~)|((?<![\p{L}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)\s]+\))/u;
+  /(`[^`]+`)|((?<!\*)\*[^*\s][^*]*\*(?!\*))|(~~[^~]+~~)|((?<![\p{L}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)\s]+\))/u;
 
 function safeHref(href: string) {
   return /^(https?:|mailto:)/i.test(href) ? href : undefined;
@@ -99,7 +100,7 @@ export function inline(text: string, keyPrefix = "i"): ReactNode[] {
     const tok = m[0];
     const key = `${keyPrefix}-${k++}`;
     if (m[1]) out.push(<code key={key}>{tok.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(2, -2), key)}</strong>);
+    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(1, -1), key)}</strong>);
     else if (m[3]) out.push(<del key={key}>{inline(tok.slice(2, -2), key)}</del>);
     else if (m[4]) out.push(<em key={key}>{inline(tok.slice(1, -1), key)}</em>);
     else if (m[5]) {

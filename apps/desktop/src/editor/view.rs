@@ -723,7 +723,7 @@ impl Editor {
     }
     fn bold(&mut self, _: &Bold, _: &mut Window, cx: &mut Context<Self>) {
         if self.editable() {
-            self.buffer.toggle_wrap("**");
+            self.buffer.toggle_wrap("*");
             self.changed(cx)
         }
     }

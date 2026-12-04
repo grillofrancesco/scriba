@@ -454,19 +454,23 @@ fn match_at(s: &str, i: usize) -> Option<Match> {
         return (mid > i + 1 && !url.is_empty() && !url.contains(' '))
             .then_some(Match::Link { mid, end });
     }
-    const DELIMS: [(&str, fn(Style) -> Style); 4] = [
-        ("**", bold),
-        ("__", bold),
-        ("~~", strike),
-        ("_", italic),
-    ];
+    // bold is `*x*`, italic `_x_`; doubled `**` / `__` are plain text
+    const DELIMS: [(&str, fn(Style) -> Style); 3] =
+        [("~~", strike), ("*", bold), ("_", italic)];
     for (delim, style) in DELIMS {
         if !rest.starts_with(delim) {
             continue;
         }
         let open_end = i + delim.len();
-        if s[open_end..].chars().next().is_none_or(char::is_whitespace) {
+        let next = s[open_end..].chars().next();
+        if next.is_none_or(char::is_whitespace) {
             continue;
+        }
+        if delim.len() == 1 {
+            let d = delim.chars().next();
+            if next == d || s[..i].chars().next_back() == d {
+                continue;
+            }
         }
         if delim.starts_with('_') && s[..i].chars().next_back().is_some_and(is_word) {
             continue;
@@ -554,8 +558,9 @@ mod tests {
     #[test]
     fn hides_syntax() {
         assert_eq!(disp("# Title"), "Title");
-        assert_eq!(disp("some **bold** and _it_"), "some bold and it");
-        assert_eq!(disp("not *italic*"), "not *italic*");
+        assert_eq!(disp("some *bold* and _it_"), "some bold and it");
+        assert_eq!(disp("not **bold** or __bold__"), "not **bold** or __bold__");
+        assert_eq!(disp("**x*"), "**x*");
         assert_eq!(disp("a `code` b"), "a code b");
         assert_eq!(disp("see [site](https://x.y) ok"), "see site ok");
         assert_eq!(disp("~~gone~~"), "gone");
@@ -571,15 +576,15 @@ mod tests {
     #[test]
     fn markers_show_only_near_caret() {
         // caret inside / right after a span: its markers show, formatting applies
-        let v = render_line("a **b** c", Some(7..7), None);
-        assert_eq!(v.display, "a **b** c");
+        let v = render_line("a *b* c", Some(5..5), None);
+        assert_eq!(v.display, "a *b* c");
         assert!(v.spans.iter().any(|(_, s)| s.marker));
         assert!(v.spans.iter().any(|(_, s)| s.bold && !s.marker));
         // caret elsewhere on the line: hidden
-        assert_eq!(at("a **b** c", 9), "a b c");
-        assert_eq!(at("a **b** c **d**", 15), "a b c **d**");
+        assert_eq!(at("a *b* c", 7), "a b c");
+        assert_eq!(at("a *b* c *d*", 11), "a b c *d*");
         // block prefixes show only while the caret is inside them
-        assert_eq!(at("# **x**", 0), "# x");
+        assert_eq!(at("# *x*", 0), "# x");
         assert_eq!(at("# title", 7), "title");
         assert_eq!(at("- [ ] t", 6), "\u{2002}\u{2002}t");
         assert_eq!(at("- [ ] t", 3), "- [ ] t");
@@ -599,18 +604,18 @@ mod tests {
 
     #[test]
     fn mapping() {
-        let v = render_line("a **b** c", None, None);
+        let v = render_line("a *b* c", None, None);
         assert_eq!(v.display, "a b c");
         assert_eq!(v.display_to_source(0), 0);
-        assert_eq!(v.display_to_source(2), 4); // 'b'
-        assert_eq!(v.display_to_source(4), 8); // 'c'
-        assert_eq!(v.display_to_source(5), 9);
-        assert_eq!(v.source_to_display(4), 2);
+        assert_eq!(v.display_to_source(2), 3); // 'b'
+        assert_eq!(v.display_to_source(4), 6); // 'c'
+        assert_eq!(v.display_to_source(5), 7);
+        assert_eq!(v.source_to_display(3), 2);
     }
 
     #[test]
     fn spans_cover_display() {
-        for l in ["x **y** `z` [a](b) ~~c~~ _d_", "# h", "- [ ] t", "plain"] {
+        for l in ["x *y* `z` [a](b) ~~c~~ _d_", "# h", "- [ ] t", "plain"] {
             let v = render_line(l, None, None);
             let mut at = 0;
             for (r, _) in &v.spans {
