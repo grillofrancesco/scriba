@@ -454,11 +454,10 @@ fn match_at(s: &str, i: usize) -> Option<Match> {
         return (mid > i + 1 && !url.is_empty() && !url.contains(' '))
             .then_some(Match::Link { mid, end });
     }
-    const DELIMS: [(&str, fn(Style) -> Style); 5] = [
+    const DELIMS: [(&str, fn(Style) -> Style); 4] = [
         ("**", bold),
         ("__", bold),
         ("~~", strike),
-        ("*", italic),
         ("_", italic),
     ];
     for (delim, style) in DELIMS {
@@ -555,7 +554,8 @@ mod tests {
     #[test]
     fn hides_syntax() {
         assert_eq!(disp("# Title"), "Title");
-        assert_eq!(disp("some **bold** and *it*"), "some bold and it");
+        assert_eq!(disp("some **bold** and _it_"), "some bold and it");
+        assert_eq!(disp("not *italic*"), "not *italic*");
         assert_eq!(disp("a `code` b"), "a code b");
         assert_eq!(disp("see [site](https://x.y) ok"), "see site ok");
         assert_eq!(disp("~~gone~~"), "gone");
@@ -623,11 +623,11 @@ mod tests {
 
     #[test]
     fn code_blocks() {
-        let lines = ["```rust", "let *x* = 1;", "```", "*y*"];
+        let lines = ["```rust", "let _x_ = 1;", "```", "_y_"];
         let st = code_state(&lines);
         assert_eq!(
             render_line(lines[1], None, st[1].clone()).display,
-            "let *x* = 1;"
+            "let _x_ = 1;"
         );
         assert_eq!(render_line(lines[0], None, st[0].clone()).display, "rust");
         assert_eq!(render_line(lines[3], None, st[3].clone()).display, "y");

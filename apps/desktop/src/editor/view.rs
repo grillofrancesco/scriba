@@ -729,7 +729,7 @@ impl Editor {
     }
     fn italic(&mut self, _: &Italic, _: &mut Window, cx: &mut Context<Self>) {
         if self.editable() {
-            self.buffer.toggle_wrap("*");
+            self.buffer.toggle_wrap("_");
             self.changed(cx)
         }
     }

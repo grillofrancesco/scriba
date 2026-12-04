@@ -77,8 +77,9 @@ function parseBlocks(src: string): Block[] {
   return blocks;
 }
 
+// italic is `_x_` only, and not inside words (snake_case stays plain)
 const INLINE_RE =
-  /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(~~[^~]+~~)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)\s]+\))/;
+  /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(~~[^~]+~~)|((?<![\p{L}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)\s]+\))/u;
 
 function safeHref(href: string) {
   return /^(https?:|mailto:)/i.test(href) ? href : undefined;
