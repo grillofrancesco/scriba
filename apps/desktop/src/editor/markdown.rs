@@ -29,6 +29,7 @@ pub enum Block {
     /// A line inside a fenced code block.
     Code,
     Bullet,
+    /// A `[] ` / `[x] ` line.
     Task(bool),
     Ordered,
     /// A `---` line, drawn as a thin horizontal rule.
@@ -210,6 +211,22 @@ impl Builder {
 /// relative to where the text starts.
 pub const TASK_PAD: &str = "\u{2003}\u{2002}\u{2009}";
 
+/// A task marker at the start of `rest` (the line after its indentation):
+/// `[] ` or `[x] ` (`[X] `), or the bare marker on an otherwise empty line.
+/// Returns (marker length, checked).
+pub fn task_marker(rest: &str) -> Option<(usize, bool)> {
+    ["[] ", "[x] ", "[X] "].iter().find_map(|t| {
+        let checked = t.len() == 4;
+        if rest.starts_with(t) {
+            Some((t.len(), checked))
+        } else if rest == t.trim_end() {
+            Some((rest.len(), checked))
+        } else {
+            None
+        }
+    })
+}
+
 fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start_matches([' ', '\t']).len()
 }
@@ -321,41 +338,34 @@ pub fn render_line(line: &str, active: Option<Range<usize>>, code: Option<Block>
                     },
                 );
                 Block::Quote
-            } else if let Some(bullet) = ["- ", "* ", "+ "].iter().find(|p| rest.starts_with(**p)) {
-                let after = &rest[bullet.len()..];
-                let task = ["[ ] ", "[x] ", "[X] "]
-                    .iter()
-                    .find(|t| after.starts_with(**t) || after == t.trim_end());
+            } else if let Some((mlen, checked)) = task_marker(rest) {
                 b.literal(0..ind, Style::default());
-                if let Some(t) = task {
-                    let checked = t.as_bytes()[1] != b' ';
-                    let mlen = bullet.len() + t.len().min(after.len());
-                    let show = b.in_prefix(0..ind + mlen);
-                    if !show {
-                        checkbox_at = Some(b.display.len());
-                    }
-                    b.replace(ind..ind + mlen, TASK_PAD, Style::default(), show);
-                    let s = Style {
-                        strike: checked,
-                        muted: checked,
-                        ..Default::default()
-                    };
-                    inline(&mut b, ind + mlen..line.len(), s);
-                    Block::Task(checked)
-                } else {
-                    let show = b.in_prefix(0..ind + bullet.len());
-                    if !show {
-                        bullet_at = Some(b.display.len());
-                    }
-                    b.replace(
-                        ind..ind + bullet.len(),
-                        "\u{2002}\u{2002}",
-                        Style::default(),
-                        show,
-                    );
-                    inline(&mut b, ind + bullet.len()..line.len(), Style::default());
-                    Block::Bullet
+                let show = b.in_prefix(0..ind + mlen);
+                if !show {
+                    checkbox_at = Some(b.display.len());
                 }
+                b.replace(ind..ind + mlen, TASK_PAD, Style::default(), show);
+                let s = Style {
+                    strike: checked,
+                    muted: checked,
+                    ..Default::default()
+                };
+                inline(&mut b, ind + mlen..line.len(), s);
+                Block::Task(checked)
+            } else if let Some(bullet) = ["- ", "* ", "+ "].iter().find(|p| rest.starts_with(**p)) {
+                b.literal(0..ind, Style::default());
+                let show = b.in_prefix(0..ind + bullet.len());
+                if !show {
+                    bullet_at = Some(b.display.len());
+                }
+                b.replace(
+                    ind..ind + bullet.len(),
+                    "\u{2002}\u{2002}",
+                    Style::default(),
+                    show,
+                );
+                inline(&mut b, ind + bullet.len()..line.len(), Style::default());
+                Block::Bullet
             } else if let Some(n) = ordered_marker(rest) {
                 b.literal(0..ind, Style::default());
                 b.literal(
@@ -597,17 +607,24 @@ mod tests {
         // block prefixes show only while the caret is inside them
         assert_eq!(at("# *x*", 0), "# x");
         assert_eq!(at("# title", 7), "title");
-        assert_eq!(at("- [ ] t", 6), format!("{TASK_PAD}t"));
-        assert_eq!(at("- [ ] t", 3), "- [ ] t");
-        assert_eq!(render_line("- [ ] t", Some(3..3), None).checkbox_at, None);
+        assert_eq!(at("[] t", 4), format!("{TASK_PAD}t"));
+        assert_eq!(at("[] t", 1), "[] t");
+        assert_eq!(render_line("[] t", Some(1..1), None).checkbox_at, None);
     }
 
     #[test]
     fn lists_and_tasks() {
-        let v = render_line("- [x] done", None, None);
+        let v = render_line("[x] done", None, None);
         assert_eq!(v.block, Block::Task(true));
         assert_eq!(v.display, format!("{TASK_PAD}done"));
         assert_eq!(v.checkbox_at, Some(0));
+        assert_eq!(render_line("  []", None, None).block, Block::Task(false));
+        // the old `- [ ]` form is a plain bullet now
+        let v = render_line("- [ ] old", None, None);
+        assert_eq!(v.block, Block::Bullet);
+        assert_eq!(v.display, "\u{2002}\u{2002}[ ] old");
+        assert_eq!(render_line("[ ] x", None, None).block, Block::Para);
+        assert_eq!(render_line("[x](url)", None, None).block, Block::Para);
         let v = render_line("  - item", None, None);
         assert_eq!(v.block, Block::Bullet);
         assert_eq!(render_line("3. x", None, None).block, Block::Ordered);
@@ -626,7 +643,7 @@ mod tests {
 
     #[test]
     fn spans_cover_display() {
-        for l in ["x *y* `z` [a](b) ~~c~~ _d_", "# h", "- [ ] t", "plain"] {
+        for l in ["x *y* `z` [a](b) ~~c~~ _d_", "# h", "[] t", "plain"] {
             let v = render_line(l, None, None);
             let mut at = 0;
             for (r, _) in &v.spans {

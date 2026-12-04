@@ -57,8 +57,9 @@ pub fn derive_title(content: &str) -> String {
         .unwrap_or("");
     let line = line.trim_start_matches('#').trim_start();
     let line = line
-        .strip_prefix("- [ ] ")
-        .or_else(|| line.strip_prefix("- [x] "))
+        .strip_prefix("[] ")
+        .or_else(|| line.strip_prefix("[x] "))
+        .or_else(|| line.strip_prefix("[X] "))
         .or_else(|| line.strip_prefix("- "))
         .or_else(|| line.strip_prefix("> "))
         .unwrap_or(line);
@@ -280,7 +281,7 @@ mod tests {
     #[test]
     fn titles() {
         assert_eq!(derive_title("\n\n# Hello **world**\nbody"), "Hello world");
-        assert_eq!(derive_title("- [ ] buy milk"), "buy milk");
+        assert_eq!(derive_title("[] buy milk"), "buy milk");
         assert_eq!(derive_title(""), "");
     }
 

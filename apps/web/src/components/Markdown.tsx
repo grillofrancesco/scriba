@@ -14,7 +14,11 @@ type Block =
   | { kind: "blank" };
 
 const RULE_RE = /^\s*-{3,}\s*$/;
-const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(\[( |x|X)\]\s+)?(.*)$/;
+const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+// tasks are `[] text` / `[x] text`, without a bullet
+const TASK_RE = /^(\s*)\[(x|X)?\](?:\s+(.*))?$/;
+
+const indentOf = (ws: string) => Math.floor(ws.replace(/\t/g, "  ").length / 2);
 
 function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
@@ -48,6 +52,17 @@ function parseBlocks(src: string): Block[] {
       blocks.push({ kind: "quote", lines: body });
       continue;
     }
+    if (TASK_RE.test(line)) {
+      const items: { text: string; checked: boolean | null; indent: number }[] = [];
+      while (i < lines.length) {
+        const m = lines[i].match(TASK_RE);
+        if (!m) break;
+        items.push({ text: m[3] ?? "", checked: !!m[2], indent: indentOf(m[1]) });
+        i++;
+      }
+      blocks.push({ kind: "list", ordered: false, items });
+      continue;
+    }
     const li = line.match(LIST_RE);
     if (li) {
       const ordered = /\d/.test(li[2]);
@@ -55,11 +70,7 @@ function parseBlocks(src: string): Block[] {
       while (i < lines.length) {
         const m = lines[i].match(LIST_RE);
         if (!m || /\d/.test(m[2]) !== ordered) break;
-        items.push({
-          text: m[5],
-          checked: m[3] ? m[4].toLowerCase() === "x" : null,
-          indent: Math.floor(m[1].replace(/\t/g, "  ").length / 2),
-        });
+        items.push({ text: m[3], checked: null, indent: indentOf(m[1]) });
         i++;
       }
       blocks.push({ kind: "list", ordered, items });
@@ -76,6 +87,7 @@ function parseBlocks(src: string): Block[] {
       lines[i].trim() !== "" &&
       !/^(#{1,6})\s|^\s*>|^\s*```/.test(lines[i]) &&
       !LIST_RE.test(lines[i]) &&
+      !TASK_RE.test(lines[i]) &&
       !RULE_RE.test(lines[i])
     ) {
       body.push(lines[i++]);

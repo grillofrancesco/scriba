@@ -869,10 +869,10 @@ impl Editor {
                 // turn the line into a task
                 let ls = self.buffer.line_start(c);
                 let sel = self.buffer.sel;
-                self.buffer.edit(ls..ls, "- [ ] ", EditKind::Other);
+                self.buffer.edit(ls..ls, "[] ", EditKind::Other);
                 self.buffer.sel = Selection {
-                    anchor: sel.anchor + 6,
-                    head: sel.head + 6,
+                    anchor: sel.anchor + 3,
+                    head: sel.head + 3,
                 };
             }
             self.changed(cx)

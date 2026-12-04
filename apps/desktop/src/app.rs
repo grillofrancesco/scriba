@@ -1234,7 +1234,10 @@ fn preview_text(content: &str) -> String {
             .trim()
             .trim_start_matches(['#', '>', '-', '*', '+'])
             .trim();
-        let l = l.trim_start_matches("[ ] ").trim_start_matches("[x] ");
+        let l = l
+            .trim_start_matches("[] ")
+            .trim_start_matches("[x] ")
+            .trim_start_matches("[X] ");
         if l.is_empty() || l.starts_with("```") {
             continue;
         }

@@ -27,7 +27,7 @@ apps/desktop/src
 - Live Markdown: formatting applies as soon as a span is closed; its syntax
   shows (dimmed) only while the caret touches it. Headings, `*bold*`,
   `_italic_`, ~~strike~~, `code`,
-  links, bullet / ordered lists, `- [ ]` tasks (click to toggle), quotes,
+  links, bullet / ordered lists, `[]` / `[x]` tasks (click to toggle), quotes,
   fenced code blocks. Tables and images are out of scope.
 - Header appears on hover: overview, sync status + position, new note, reduce.
   Drag the header to move the window.

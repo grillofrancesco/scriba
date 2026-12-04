@@ -1,6 +1,7 @@
 //! Pure text-editing model: text, selection, undo/redo and IDE-style line
 //! operations. No GPUI types here so it is unit-testable.
 
+use super::markdown::task_marker;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 use unicode_segmentation::UnicodeSegmentation;
@@ -197,24 +198,17 @@ impl Buffer {
         }
     }
 
-    /// Typing `[] ` (or `- [] `, `[ ] `) at the start of a line turns it into
-    /// a `- [ ] ` task, so every renderer sees standard Markdown.
+    /// Typing `[ ] ` at the start of a line normalizes it to the `[] ` task
+    /// marker.
     fn expand_task_shorthand(&mut self) {
         let c = self.cursor();
         let ls = self.line_start(c);
         let head = &self.text[ls..c];
         let indent = head.len() - head.trim_start_matches([' ', '\t']).len();
-        let marker = &head[indent..];
-        let bullet = match marker {
-            "[] " | "[ ] " => "- ",
-            "- [] " => "- ",
-            "* [] " => "* ",
-            "+ [] " => "+ ",
-            _ => return,
-        };
-        let task = format!("{bullet}[ ] ");
-        let at = ls + indent;
-        self.edit(at..c, &task, EditKind::Other);
+        if &head[indent..] == "[ ] " {
+            let at = ls + indent;
+            self.edit(at..c, "[] ", EditKind::Other);
+        }
     }
 
     // ----- boundaries ------------------------------------------------------
@@ -549,28 +543,34 @@ impl Buffer {
         }
     }
 
-    /// Toggles a `- [ ]` / `- [x]` checkbox on the line containing `o`.
+    /// Toggles a `[]` / `[x]` checkbox on the line containing `o`.
     pub fn toggle_task_at(&mut self, o: usize) -> bool {
         let ls = self.line_start(o);
         let line = &self.text[ls..self.line_end(o)];
-        let indent = line.len() - line.trim_start().len();
-        let rest = &line[indent..];
-        for bullet in ["- ", "* ", "+ "] {
-            if let Some(after) = rest.strip_prefix(bullet) {
-                let at = ls + indent + bullet.len() + 1;
-                let repl = if after.starts_with("[ ]") {
-                    "x"
-                } else if after.starts_with("[x]") || after.starts_with("[X]") {
-                    " "
-                } else {
-                    continue;
-                };
-                let sel = self.sel;
-                self.edit_with_sel(at..at + 1, repl, sel);
-                return true;
+        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let Some((_, checked)) = task_marker(&line[indent..]) else {
+            return false;
+        };
+        // `[]` <-> `[x]`: one byte appears / disappears after the `[`
+        let at = ls + indent + 1;
+        let (range, repl, delta) = if checked {
+            (at..at + 1, "", -1isize)
+        } else {
+            (at..at, "x", 1)
+        };
+        let shift = |p: usize| {
+            if p > at {
+                p.saturating_add_signed(delta)
+            } else {
+                p
             }
-        }
-        false
+        };
+        let sel = Selection {
+            anchor: shift(self.sel.anchor),
+            head: shift(self.sel.head),
+        };
+        self.edit_with_sel(range, repl, sel);
+        true
     }
 }
 
@@ -580,13 +580,11 @@ pub fn list_prefix(line: &str) -> Option<(String, usize)> {
     let indent_len = line.len() - line.trim_start_matches([' ', '\t']).len();
     let indent = &line[..indent_len];
     let rest = &line[indent_len..];
+    if let Some((mlen, _)) = task_marker(rest) {
+        return Some((format!("{indent}[] "), indent_len + mlen));
+    }
     for b in ["- ", "* ", "+ "] {
-        if let Some(after) = rest.strip_prefix(b) {
-            for t in ["[ ] ", "[x] ", "[X] "] {
-                if after.starts_with(t) {
-                    return Some((format!("{indent}{b}[ ] "), indent_len + b.len() + t.len()));
-                }
-            }
+        if rest.starts_with(b) {
             return Some((format!("{indent}{b}"), indent_len + b.len()));
         }
     }
@@ -678,9 +676,11 @@ mod tests {
         let mut b = buf("1. a", 4, 4);
         b.newline();
         assert_eq!(b.text(), "1. a\n2. ");
-        let mut b = buf("- [x] done", 10, 10);
+        let mut b = buf("[x] done", 8, 8);
         b.newline();
-        assert_eq!(b.text(), "- [x] done\n- [ ] ");
+        assert_eq!(b.text(), "[x] done\n[] ");
+        b.newline(); // empty task ends the list
+        assert_eq!(b.text(), "[x] done\n");
     }
 
     #[test]
@@ -711,9 +711,14 @@ mod tests {
 
     #[test]
     fn toggles() {
-        let mut b = buf("- [ ] a", 0, 0);
-        assert!(b.toggle_task_at(3));
-        assert_eq!(b.text(), "- [x] a");
+        let mut b = buf("[] a", 4, 4);
+        assert!(b.toggle_task_at(0));
+        assert_eq!(b.text(), "[x] a");
+        assert_eq!(b.cursor(), 5);
+        assert!(b.toggle_task_at(0));
+        assert_eq!(b.text(), "[] a");
+        assert_eq!(b.cursor(), 4);
+        assert!(!buf("- [ ] a", 0, 0).toggle_task_at(0));
         let mut b = buf("word", 0, 4);
         b.toggle_wrap("**");
         assert_eq!(b.text(), "**word**");
@@ -725,10 +730,10 @@ mod tests {
     #[test]
     fn task_shorthand() {
         for (typed, want) in [
-            ("[]", "- [ ] "),
-            ("[ ]", "- [ ] "),
-            ("- []", "- [ ] "),
-            ("  * []", "  * [ ] "),
+            ("[]", "[] "),
+            ("[ ]", "[] "),
+            ("  [ ]", "  [] "),
+            ("- []", "- [] "),
         ] {
             let mut b = buf(typed, typed.len(), typed.len());
             b.insert(" ");
