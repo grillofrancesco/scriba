@@ -242,7 +242,14 @@ impl Store {
         if prev.as_deref() == Some(url) {
             return Ok(());
         }
-        if prev.is_some() || self.conn.query_row("SELECT COUNT(*) FROM notes WHERE remote = 1", [], |r| r.get::<_, i64>(0))? > 0 {
+        if prev.is_some()
+            || self
+                .conn
+                .query_row("SELECT COUNT(*) FROM notes WHERE remote = 1", [], |r| {
+                    r.get::<_, i64>(0)
+                })?
+                > 0
+        {
             self.conn.execute_batch(
                 "DELETE FROM notes WHERE deleted = 1;
                  UPDATE notes SET remote = 0, dirty = 1, role = 'owner' WHERE role != 'viewer';
