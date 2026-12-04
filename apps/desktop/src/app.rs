@@ -73,17 +73,41 @@ struct Gesture {
     fired: bool,
     /// A horizontal swipe is dragging the note (axis locked until release).
     swiping: bool,
+    /// Recent (time, acc_x) samples, to measure the release velocity.
+    samples: Vec<(Instant, f32)>,
 }
 
-/// How far a swipe must drag the note to switch on release.
-const SWIPE_THRESHOLD: f32 = 110.0;
+impl Gesture {
+    /// Horizontal velocity (px/ms) over the last moments of the swipe.
+    fn velocity(&self) -> f32 {
+        let Some(&(t1, x1)) = self.samples.last() else {
+            return 0.;
+        };
+        let Some(&(t0, x0)) = self
+            .samples
+            .iter()
+            .find(|(t, _)| t1.duration_since(*t) <= SWIPE_VELOCITY_WINDOW)
+        else {
+            return 0.;
+        };
+        let dt = t1.duration_since(t0).as_secs_f32() * 1000.;
+        if dt < 1. { 0. } else { (x1 - x0) / dt }
+    }
+}
+
+/// Fraction of the page width a swipe must drag to switch on release.
+const SWIPE_THRESHOLD: f32 = 0.3;
+/// A release faster than this (px/ms) towards a note switches too (flick).
+const SWIPE_FLICK: f32 = 0.5;
+const SWIPE_VELOCITY_WINDOW: Duration = Duration::from_millis(80);
 /// No scroll events for this long = fingers lifted (GPUI has no end phase).
-const SWIPE_RELEASE: Duration = Duration::from_millis(140);
+const SWIPE_RELEASE: Duration = Duration::from_millis(110);
 /// Drag resistance when there is no note to switch to.
 const SWIPE_RUBBER: f32 = 0.25;
-/// Slide-in distance when switching with the keyboard / after a swipe.
+/// Gap between pages while swiping (matches the editor's PAGE_GAP).
+const PAGE_GAP: f32 = 24.0;
+/// Slide-in distance when switching with the keyboard.
 const SLIDE_KEYS: f32 = 36.0;
-const SLIDE_SWIPE: f32 = 140.0;
 const ZOOM_THRESHOLD: f32 = 60.0;
 const GESTURE_GAP: Duration = Duration::from_millis(260);
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
@@ -356,6 +380,24 @@ impl Scriba {
         }
     }
 
+    /// Text of the note `go(dir)` would show ("" for a new note), if any.
+    fn neighbor_text(&self, dir: i32) -> Option<String> {
+        if !self.can_go(dir) {
+            return None;
+        }
+        let i = if dir > 0 {
+            self.current + 1
+        } else {
+            self.current - 1
+        };
+        Some(
+            self.notes
+                .get(i)
+                .map(|n| n.content.clone())
+                .unwrap_or_default(),
+        )
+    }
+
     fn go(&mut self, dir: i32, cx: &mut Context<Self>) {
         self.go_from(dir, dir as f32 * SLIDE_KEYS, cx)
     }
@@ -600,9 +642,7 @@ impl Scriba {
                             let _ = self.store.delete_row(&r.uuid);
                             continue;
                         }
-                        if n.content != r.content
-                            && open_uuid.as_deref() == Some(r.uuid.as_str())
-                        {
+                        if n.content != r.content && open_uuid.as_deref() == Some(r.uuid.as_str()) {
                             open_changed = Some(r.content.clone());
                         }
                         n.content = r.content.clone();
@@ -733,17 +773,23 @@ impl Scriba {
         if self.mode != Mode::Editor || (!self.gesture.swiping && d.x.abs() <= d.y.abs()) {
             return;
         }
-        // the note follows the fingers; the switch happens on release
+        // the note follows the fingers with its neighbour beside it; the
+        // switch happens on release
         self.gesture.swiping = true;
         self.gesture.acc_x += d.x;
         let acc = self.gesture.acc_x;
+        self.gesture.samples.push((now, acc));
+        self.gesture
+            .samples
+            .retain(|(t, _)| now.duration_since(*t) <= SWIPE_VELOCITY_WINDOW * 2);
         let dir = if acc < 0. { 1 } else { -1 };
-        let dx = if self.can_go(dir) {
+        let peek = self.neighbor_text(dir);
+        let dx = if peek.is_some() {
             acc
         } else {
             acc * SWIPE_RUBBER
         };
-        self.editor.update(cx, |e, cx| e.set_drag(dx, cx));
+        self.editor.update(cx, |e, cx| e.set_drag(dx, peek, cx));
         self.swipe_release = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SWIPE_RELEASE).await;
             let _ = this.update(cx, |this, cx| this.end_swipe(cx));
@@ -754,11 +800,24 @@ impl Scriba {
     fn end_swipe(&mut self, cx: &mut Context<Self>) {
         self.swipe_release = None;
         let acc = self.gesture.acc_x;
+        let v = self.gesture.velocity();
         self.gesture.acc_x = 0.;
         self.gesture.swiping = false;
+        self.gesture.samples.clear();
         let dir = if acc < 0. { 1 } else { -1 };
-        if self.mode == Mode::Editor && acc.abs() >= SWIPE_THRESHOLD && self.can_go(dir) {
-            self.go_from(dir, dir as f32 * SLIDE_SWIPE, cx);
+        let (width, drag_x, old_text) = {
+            let e = self.editor.read(cx);
+            (e.page_width(), e.drag_x(), e.buffer.text().to_string())
+        };
+        // GNOME-like: far enough, or a flick towards the neighbour
+        let far = acc.abs() >= width * SWIPE_THRESHOLD;
+        let flick = v.abs() >= SWIPE_FLICK && v.signum() == acc.signum();
+        if self.mode == Mode::Editor && (far || flick) && self.can_go(dir) {
+            // the new note continues from where it was peeking
+            let from = drag_x + dir as f32 * (width + PAGE_GAP);
+            self.go_from(dir, from, cx);
+            self.editor
+                .update(cx, |e, cx| e.swipe_in(from, old_text, cx));
         } else {
             self.editor.update(cx, |e, cx| e.cancel_drag(cx));
         }
@@ -840,7 +899,11 @@ impl Scriba {
                 .is_some_and(|(at, _)| *at == n.updated_at)
         }) {
             let msg = &self.rejected[&n.uuid].1;
-            let name = if n.title.is_empty() { "a note" } else { n.title.as_str() };
+            let name = if n.title.is_empty() {
+                "a note"
+            } else {
+                n.title.as_str()
+            };
             return format!("Not synced ({name}): {msg}");
         }
         let base = match &self.sync_status {
@@ -900,9 +963,7 @@ impl Scriba {
             .flex()
             .items_center()
             .justify_between()
-            .when(visible, |d| {
-                d.bg(theme::header_bg())
-            })
+            .when(visible, |d| d.bg(theme::header_bg()))
             .opacity(if visible { 1.0 } else { 0.0 })
             .on_hover(cx.listener(|this, h: &bool, _, cx| {
                 this.header_hover = *h;

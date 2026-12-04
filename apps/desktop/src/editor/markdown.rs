@@ -327,12 +327,7 @@ pub fn render_line(line: &str, active: Option<Range<usize>>, code: Option<Block>
                     if !show {
                         checkbox_at = Some(b.display.len());
                     }
-                    b.replace(
-                        ind..ind + mlen,
-                        TASK_PAD,
-                        Style::default(),
-                        show,
-                    );
+                    b.replace(ind..ind + mlen, TASK_PAD, Style::default(), show);
                     let s = Style {
                         strike: checked,
                         muted: checked,
@@ -459,8 +454,7 @@ fn match_at(s: &str, i: usize) -> Option<Match> {
             .then_some(Match::Link { mid, end });
     }
     // bold is `*x*`, italic `_x_`; doubled `**` / `__` are plain text
-    const DELIMS: [(&str, fn(Style) -> Style); 3] =
-        [("~~", strike), ("*", bold), ("_", italic)];
+    const DELIMS: [(&str, fn(Style) -> Style); 3] = [("~~", strike), ("*", bold), ("_", italic)];
     for (delim, style) in DELIMS {
         if !rest.starts_with(delim) {
             continue;
