@@ -1537,6 +1537,14 @@ fn paint_page(
                 )
                 .corner_radii(px(1.5)),
             ),
+            // drawn only while its dashes are hidden
+            Block::Rule if line.view.display.is_empty() => window.paint_quad(fill(
+                Bounds::new(
+                    point(origin.x, top + (line.line_height / 2.).round()),
+                    size(text_width, px(1.)),
+                ),
+                theme::border(),
+            )),
             _ => {}
         }
 

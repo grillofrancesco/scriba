@@ -31,6 +31,8 @@ pub enum Block {
     Bullet,
     Task(bool),
     Ordered,
+    /// A `---` line, drawn as a thin horizontal rule.
+    Rule,
 }
 
 #[derive(Clone, Debug)]
@@ -282,7 +284,12 @@ pub fn render_line(line: &str, active: Option<Range<usize>>, code: Option<Block>
         None => {
             let rest = &line[ind..];
             let hashes = rest.chars().take_while(|&c| c == '#').count();
-            if ind == 0 && (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
+            if is_rule(line) {
+                // the dashes show (dimmed) only while the caret is on the line
+                let show = b.active.is_some();
+                b.marker(0..line.len(), Style::default(), show);
+                Block::Rule
+            } else if ind == 0 && (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
                 let show = b.in_prefix(0..hashes + 1);
                 b.marker(
                     0..hashes + 1,
@@ -377,6 +384,12 @@ pub fn render_line(line: &str, active: Option<Range<usize>>, code: Option<Block>
         bullet_at,
         segs: b.segs,
     }
+}
+
+/// `---` (three or more dashes, surrounding blanks allowed).
+fn is_rule(line: &str) -> bool {
+    let t = line.trim_matches([' ', '\t']);
+    t.len() >= 3 && t.bytes().all(|c| c == b'-')
 }
 
 fn ordered_marker(rest: &str) -> Option<usize> {
@@ -622,6 +635,18 @@ mod tests {
             }
             assert_eq!(at, v.display.len(), "{l}");
         }
+    }
+
+    #[test]
+    fn rules() {
+        let v = render_line("---", None, None);
+        assert_eq!(v.block, Block::Rule);
+        assert_eq!(v.display, "");
+        assert_eq!(at("---", 3), "---");
+        assert_eq!(render_line(" ----- ", None, None).block, Block::Rule);
+        assert_eq!(render_line("--", None, None).block, Block::Para);
+        assert_eq!(render_line("--- x", None, None).block, Block::Para);
+        assert_eq!(render_line("- item", None, None).block, Block::Bullet);
     }
 
     #[test]

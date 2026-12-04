@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 // Tiny renderer for the Markdown subset Scriba supports:
 // headings, bold, italic, strikethrough, inline code, links, bullet/ordered
-// lists, checkboxes, quotes and fenced code blocks. No HTML passthrough.
+// lists, checkboxes, quotes, horizontal rules (---) and fenced code blocks. No HTML passthrough.
 
 type Block =
   | { kind: "heading"; level: number; text: string }
@@ -10,8 +10,10 @@ type Block =
   | { kind: "code"; lang: string; lines: string[] }
   | { kind: "list"; ordered: boolean; items: { text: string; checked: boolean | null; indent: number }[] }
   | { kind: "para"; lines: string[] }
+  | { kind: "rule" }
   | { kind: "blank" };
 
+const RULE_RE = /^\s*-{3,}\s*$/;
 const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(\[( |x|X)\]\s+)?(.*)$/;
 
 function parseBlocks(src: string): Block[] {
@@ -27,6 +29,11 @@ function parseBlocks(src: string): Block[] {
       while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
       i++; // closing fence
       blocks.push({ kind: "code", lang: fence[1], lines: body });
+      continue;
+    }
+    if (RULE_RE.test(line)) {
+      blocks.push({ kind: "rule" });
+      i++;
       continue;
     }
     const h = line.match(/^(#{1,6})\s+(.*)$/);
@@ -68,7 +75,8 @@ function parseBlocks(src: string): Block[] {
       i < lines.length &&
       lines[i].trim() !== "" &&
       !/^(#{1,6})\s|^\s*>|^\s*```/.test(lines[i]) &&
-      !LIST_RE.test(lines[i])
+      !LIST_RE.test(lines[i]) &&
+      !RULE_RE.test(lines[i])
     ) {
       body.push(lines[i++]);
     }
@@ -158,6 +166,8 @@ export function Markdown({ source }: { source: string }) {
                 ))}
               </p>
             );
+          case "rule":
+            return <hr key={i} />;
           case "blank":
             return null;
         }

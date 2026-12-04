@@ -922,10 +922,6 @@ impl Scriba {
 
     fn render_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let visible = self.header_hover || self.mode == Mode::Overview;
-        let label: SharedString = match self.mode {
-            Mode::Overview => format!("{} notes", self.notes.len()).into(),
-            _ => format!("{} / {}", self.current + 1, self.notes.len()).into(),
-        };
         let icon_btn = |id: &'static str| {
             div()
                 .id(id)
@@ -949,7 +945,8 @@ impl Scriba {
                     .gap(px(2.))
                     .children((0..2).map(|_| div().size(px(5.)).rounded(px(1.)).bg(theme::muted())))
             }));
-        let glyph = |t: &'static str| div().text_size(px(17.)).text_color(theme::muted()).child(t);
+        let glyph =
+            |t: &'static str, color: Hsla| div().text_size(px(17.)).text_color(color).child(t);
 
         div()
             .id("header")
@@ -970,35 +967,36 @@ impl Scriba {
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-            .child(icon_btn("overview").child(grid_icon).on_click(cx.listener(
-                |this, _, window, cx| {
-                    this.toggle_overview(&ToggleOverview, window, cx);
-                },
-            )))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
-                    .text_color(theme::muted())
-                    .child(div().size(px(7.)).rounded_full().bg(self.status_color()))
-                    .child(label),
+                    .child(icon_btn("overview").child(grid_icon).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.toggle_overview(&ToggleOverview, window, cx);
+                        },
+                    )))
+                    .child(div().size(px(7.)).rounded_full().bg(self.status_color())),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(2.))
-                    .child(icon_btn("new").child(glyph("+")).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.new_note_action(&NewNote, window, cx);
-                        },
-                    )))
-                    .child(icon_btn("reduce").child(glyph("–")).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.reduce(cx);
-                        },
-                    ))),
+                    .child(
+                        icon_btn("new")
+                            .child(glyph("+", theme::muted()))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.new_note_action(&NewNote, window, cx);
+                            })),
+                    )
+                    .child(
+                        icon_btn("reduce")
+                            .child(glyph("×", theme::error()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.reduce(cx);
+                            })),
+                    ),
             )
     }
 
