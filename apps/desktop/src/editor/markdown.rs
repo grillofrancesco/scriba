@@ -50,7 +50,8 @@ pub struct LineView {
     pub spans: Vec<(Range<usize>, Style)>,
     /// Links over `display` with their URL.
     pub links: Vec<(Range<usize>, String)>,
-    /// Display offset where a checkbox glyph should be painted.
+    /// Display offset where a checkbox glyph should be painted (the start of
+    /// [`TASK_PAD`]).
     pub checkbox_at: Option<usize>,
     /// Display offset of the bullet glyph.
     pub bullet_at: Option<usize>,
@@ -203,6 +204,10 @@ impl Builder {
     }
 }
 
+/// Room left for a painted checkbox: wider than box + gap, the box is placed
+/// relative to where the text starts.
+pub const TASK_PAD: &str = "\u{2003}\u{2002}\u{2009}";
+
 fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start_matches([' ', '\t']).len()
 }
@@ -322,10 +327,9 @@ pub fn render_line(line: &str, active: Option<Range<usize>>, code: Option<Block>
                     if !show {
                         checkbox_at = Some(b.display.len());
                     }
-                    // en spaces leave room for the painted checkbox
                     b.replace(
                         ind..ind + mlen,
-                        "\u{2002}\u{2002}",
+                        TASK_PAD,
                         Style::default(),
                         show,
                     );
@@ -586,7 +590,7 @@ mod tests {
         // block prefixes show only while the caret is inside them
         assert_eq!(at("# *x*", 0), "# x");
         assert_eq!(at("# title", 7), "title");
-        assert_eq!(at("- [ ] t", 6), "\u{2002}\u{2002}t");
+        assert_eq!(at("- [ ] t", 6), format!("{TASK_PAD}t"));
         assert_eq!(at("- [ ] t", 3), "- [ ] t");
         assert_eq!(render_line("- [ ] t", Some(3..3), None).checkbox_at, None);
     }
@@ -595,7 +599,7 @@ mod tests {
     fn lists_and_tasks() {
         let v = render_line("- [x] done", None, None);
         assert_eq!(v.block, Block::Task(true));
-        assert_eq!(v.display, "\u{2002}\u{2002}done");
+        assert_eq!(v.display, format!("{TASK_PAD}done"));
         assert_eq!(v.checkbox_at, Some(0));
         let v = render_line("  - item", None, None);
         assert_eq!(v.block, Block::Bullet);

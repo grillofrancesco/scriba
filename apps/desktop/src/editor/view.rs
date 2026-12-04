@@ -3,7 +3,7 @@
 //! checkboxes and the scrollbar.
 
 use super::buffer::{Buffer, EditKind, Selection};
-use super::markdown::{Block, LineView, Style, code_state, render_line};
+use super::markdown::{Block, LineView, Style, TASK_PAD, code_state, render_line};
 use crate::theme;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -135,6 +135,26 @@ struct LaidLine {
     line_height: Pixels,
     /// Text x offset relative to the content's left edge.
     x: Pixels,
+}
+
+const CHECKBOX_SIZE: f32 = 16.;
+/// Space between the checkbox and the task text.
+const CHECKBOX_GAP: f32 = 8.;
+
+impl LaidLine {
+    /// Checkbox bounds relative to the content origin, if one is painted.
+    fn checkbox(&self) -> Option<Bounds<Pixels>> {
+        let at = self.view.checkbox_at?;
+        let lh = self.line_height;
+        let start = self.wrapped.position_for_index(at, lh)?.x;
+        let text = self.wrapped.position_for_index(at + TASK_PAD.len(), lh)?.x;
+        let d = px(CHECKBOX_SIZE);
+        let x = (text - px(CHECKBOX_GAP) - d).max(start);
+        Some(Bounds::new(
+            point(self.x + x, self.top + (lh - d) / 2.),
+            size(d, d),
+        ))
+    }
 }
 
 struct Layout {
@@ -460,10 +480,10 @@ impl Editor {
         if local.y < line.top || local.y > line.top + line.height {
             return None;
         }
-        if let Some(at) = line.view.checkbox_at {
-            let x = line.x + line.wrapped.position_for_index(at, line.line_height)?.x;
-            if local.x >= x - px(4.)
-                && local.x <= x + px(20.)
+        if let Some(b) = line.checkbox() {
+            let slop = px(4.);
+            if local.x >= b.left() - slop
+                && local.x <= b.right() + slop
                 && local.y < line.top + line.line_height
             {
                 return Some(Decoration::Checkbox(line.src.start));
@@ -1409,22 +1429,16 @@ impl Element for EditorElement {
                             .corner_radii(d / 2.),
                         );
                     }
-                    if let Some(at) = line.view.checkbox_at
-                        && let Some(p) = line.wrapped.position_for_index(at, lh)
-                    {
-                        let d = px(13.);
-                        let b = Bounds::new(
-                            point(origin.x + line.x + p.x, top + (lh - d) / 2.),
-                            size(d, d),
-                        );
+                    if let Some(b) = line.checkbox() {
+                        let b = Bounds::new(origin + b.origin, b.size);
                         let checked = matches!(line.view.block, Block::Task(true));
                         if checked {
-                            window.paint_quad(fill(b, theme::accent()).corner_radii(px(3.5)));
+                            window.paint_quad(fill(b, theme::accent()).corner_radii(px(4.)));
                             paint_check(window, b);
                         } else {
                             window.paint_quad(quad(
                                 b,
-                                px(3.5),
+                                px(4.),
                                 gpui::transparent_black(),
                                 px(1.5),
                                 theme::marker(),
@@ -1509,21 +1523,25 @@ impl Element for EditorElement {
     }
 }
 
+/// A white stroked tick inside a checked checkbox.
 fn paint_check(window: &mut Window, b: Bounds<Pixels>) {
     let o = b.origin;
     let s = f32::from(b.size.width);
+    let w = px(s * 0.125);
     let p = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
-    // a thick check mark as a polygon
-    let mut path = gpui::Path::new(p(0.22, 0.52));
-    for (x, y) in [
-        (0.42, 0.72),
-        (0.80, 0.30),
-        (0.88, 0.40),
-        (0.42, 0.86),
-        (0.14, 0.60),
-    ] {
-        path.line_to(p(x, y));
+    let pts = [p(0.27, 0.52), p(0.43, 0.68), p(0.74, 0.35)];
+    let mut path = gpui::PathBuilder::stroke(w);
+    path.move_to(pts[0]);
+    path.line_to(pts[1]);
+    path.line_to(pts[2]);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, gpui::white());
     }
-    path.line_to(p(0.22, 0.52));
-    window.paint_path(path, gpui::white());
+    // round the ends and the corner, like a line icon
+    for c in pts {
+        window.paint_quad(
+            fill(Bounds::new(c - point(w / 2., w / 2.), size(w, w)), gpui::white())
+                .corner_radii(w / 2.),
+        );
+    }
 }
