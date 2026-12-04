@@ -276,11 +276,22 @@ impl Editor {
         let layout = self.layout.as_ref()?;
         let (pos, lh) = self.caret_position(layout)?;
         let goal = *self.buffer.goal_x.get_or_insert(f32::from(pos.x));
-        let y = if dir < 0 {
+        let mut y = if dir < 0 {
             pos.y - px(1.)
         } else {
             pos.y + lh + px(1.)
         };
+        // headings have a gap above them: step over it, one row at a time
+        if let Some(i) = layout.lines.iter().position(|l| y < l.top + l.height)
+            && y < layout.lines[i].top
+        {
+            y = if dir > 0 || i == 0 {
+                layout.lines[i].top
+            } else {
+                let prev = &layout.lines[i - 1];
+                prev.top + prev.height - px(1.)
+            };
+        }
         if y < px(0.) {
             return Some(0);
         }
@@ -352,10 +363,11 @@ impl Editor {
         if y < first.top {
             return Some(first);
         }
+        // a gap above a line (headings) belongs to that line
         layout
             .lines
             .iter()
-            .find(|l| y >= l.top && y < l.top + l.height)
+            .find(|l| y < l.top + l.height)
             .or(layout.lines.last())
     }
 
