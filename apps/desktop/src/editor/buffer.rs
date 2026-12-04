@@ -193,7 +193,28 @@ impl Buffer {
         // a space ends a typing group so undo works word by word
         if s == " " {
             self.break_undo_group();
+            self.expand_task_shorthand();
         }
+    }
+
+    /// Typing `[] ` (or `- [] `, `[ ] `) at the start of a line turns it into
+    /// a `- [ ] ` task, so every renderer sees standard Markdown.
+    fn expand_task_shorthand(&mut self) {
+        let c = self.cursor();
+        let ls = self.line_start(c);
+        let head = &self.text[ls..c];
+        let indent = head.len() - head.trim_start_matches([' ', '\t']).len();
+        let marker = &head[indent..];
+        let bullet = match marker {
+            "[] " | "[ ] " => "- ",
+            "- [] " => "- ",
+            "* [] " => "* ",
+            "+ [] " => "+ ",
+            _ => return,
+        };
+        let task = format!("{bullet}[ ] ");
+        let at = ls + indent;
+        self.edit(at..c, &task, EditKind::Other);
     }
 
     // ----- boundaries ------------------------------------------------------
@@ -699,6 +720,25 @@ mod tests {
         assert_eq!(b.sel.range(), 2..6);
         b.toggle_wrap("**");
         assert_eq!(b.text(), "word");
+    }
+
+    #[test]
+    fn task_shorthand() {
+        for (typed, want) in [
+            ("[]", "- [ ] "),
+            ("[ ]", "- [ ] "),
+            ("- []", "- [ ] "),
+            ("  * []", "  * [ ] "),
+        ] {
+            let mut b = buf(typed, typed.len(), typed.len());
+            b.insert(" ");
+            assert_eq!(b.text(), want, "{typed}");
+            assert_eq!(b.cursor(), want.len());
+        }
+        // only at the start of a line
+        let mut b = buf("a []", 4, 4);
+        b.insert(" ");
+        assert_eq!(b.text(), "a [] ");
     }
 
     #[test]
