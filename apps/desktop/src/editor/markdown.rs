@@ -1,8 +1,9 @@
 //! Live Markdown: turns one source line into what is displayed.
 //!
-//! Lines touched by the caret/selection are shown *raw* (markers visible but
-//! dimmed); every other line hides its syntax. Each view keeps a mapping from
-//! display offsets back to source offsets for hit-testing.
+//! Formatting applies as soon as a span is closed. Its syntax markers stay
+//! visible (dimmed) only while the caret/selection touches that span; otherwise
+//! they are hidden. Each view keeps a mapping from display offsets back to
+//! source offsets for hit-testing.
 
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ pub struct Style {
     pub strike: bool,
     pub code: bool,
     pub link: bool,
-    /// Markdown syntax shown on raw lines.
+    /// Markdown syntax shown next to the caret.
     pub marker: bool,
     pub muted: bool,
 }
@@ -42,6 +43,7 @@ struct Seg {
 #[derive(Clone, Debug)]
 pub struct LineView {
     pub block: Block,
+    /// Whole line shown literally (fences being edited).
     pub raw: bool,
     pub display: String,
     /// Styled spans over `display`, covering it completely and in order.
@@ -101,7 +103,8 @@ impl LineView {
 }
 
 struct Builder {
-    raw: bool,
+    /// Selection relative to the line, when it touches the line.
+    active: Option<Range<usize>>,
     src: String,
     display: String,
     spans: Vec<(Range<usize>, Style)>,
@@ -110,6 +113,20 @@ struct Builder {
 }
 
 impl Builder {
+    /// Does the selection touch `r` (both ends included)?
+    fn near(&self, r: Range<usize>) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.start <= r.end && a.end >= r.start)
+    }
+
+    /// Is the selection inside a line prefix `r` (its end excluded)?
+    fn in_prefix(&self, r: Range<usize>) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.start < r.end && a.end >= r.start)
+    }
+
     fn push_span(&mut self, len: usize, style: Style) {
         if len == 0 {
             return;
@@ -141,12 +158,12 @@ impl Builder {
         self.push_span(text.len(), style);
     }
 
-    /// Markdown syntax: dimmed on raw lines, hidden otherwise.
-    fn marker(&mut self, src: Range<usize>, style: Style) {
+    /// Markdown syntax: dimmed when `show`, hidden otherwise.
+    fn marker(&mut self, src: Range<usize>, style: Style, show: bool) {
         if src.is_empty() {
             return;
         }
-        if self.raw {
+        if show {
             self.literal(
                 src,
                 Style {
@@ -164,9 +181,9 @@ impl Builder {
         }
     }
 
-    /// Syntax replaced by another glyph on rendered lines.
-    fn replace(&mut self, src: Range<usize>, with: &str, style: Style) {
-        if self.raw {
+    /// Syntax replaced by another glyph unless `show`.
+    fn replace(&mut self, src: Range<usize>, with: &str, style: Style, show: bool) {
+        if show {
             return self.literal(
                 src,
                 Style {
@@ -207,10 +224,12 @@ pub fn code_state(lines: &[&str]) -> Vec<Option<Block>> {
     out
 }
 
-/// Builds the view of one line. `code` comes from [`code_state`].
-pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
+/// Builds the view of one line. `active` is the selection relative to the
+/// line (if it touches it); `code` comes from [`code_state`].
+pub fn render_line(line: &str, active: Option<Range<usize>>, code: Option<Block>) -> LineView {
+    let raw = matches!(code, Some(Block::Fence)) && active.is_some();
     let mut b = Builder {
-        raw,
+        active,
         src: line.to_string(),
         display: String::new(),
         spans: Vec::new(),
@@ -239,7 +258,7 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
             } else {
                 // show only the language tag, muted
                 let lang_start = line.find("```").map(|i| i + 3).unwrap_or(line.len());
-                b.marker(0..lang_start, code_style);
+                b.marker(0..lang_start, code_style, false);
                 b.literal(
                     lang_start..line.len(),
                     Style {
@@ -259,12 +278,14 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
             let rest = &line[ind..];
             let hashes = rest.chars().take_while(|&c| c == '#').count();
             if ind == 0 && (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
+                let show = b.in_prefix(0..hashes + 1);
                 b.marker(
                     0..hashes + 1,
                     Style {
                         bold: true,
                         ..Default::default()
                     },
+                    show,
                 );
                 inline(
                     &mut b,
@@ -277,7 +298,8 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
                 Block::Heading(hashes as u8)
             } else if rest.starts_with('>') {
                 let mlen = if rest[1..].starts_with(' ') { 2 } else { 1 };
-                b.marker(0..ind + mlen, Style::default());
+                let show = b.in_prefix(0..ind + mlen);
+                b.marker(0..ind + mlen, Style::default(), show);
                 inline(
                     &mut b,
                     ind + mlen..line.len(),
@@ -296,9 +318,17 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
                 if let Some(t) = task {
                     let checked = t.as_bytes()[1] != b' ';
                     let mlen = bullet.len() + t.len().min(after.len());
-                    checkbox_at = Some(b.display.len());
+                    let show = b.in_prefix(0..ind + mlen);
+                    if !show {
+                        checkbox_at = Some(b.display.len());
+                    }
                     // en spaces leave room for the painted checkbox
-                    b.replace(ind..ind + mlen, "\u{2002}\u{2002}", Style::default());
+                    b.replace(
+                        ind..ind + mlen,
+                        "\u{2002}\u{2002}",
+                        Style::default(),
+                        show,
+                    );
                     let s = Style {
                         strike: checked,
                         muted: checked,
@@ -307,11 +337,15 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
                     inline(&mut b, ind + mlen..line.len(), s);
                     Block::Task(checked)
                 } else {
-                    bullet_at = Some(b.display.len());
+                    let show = b.in_prefix(0..ind + bullet.len());
+                    if !show {
+                        bullet_at = Some(b.display.len());
+                    }
                     b.replace(
                         ind..ind + bullet.len(),
                         "\u{2002}\u{2002}",
                         Style::default(),
+                        show,
                     );
                     inline(&mut b, ind + bullet.len()..line.len(), Style::default());
                     Block::Bullet
@@ -466,18 +500,23 @@ fn inline(b: &mut Builder, range: Range<usize>, base: Style) {
         match m {
             Match::Code(close) => {
                 let st = Style { code: true, ..base };
-                b.marker(i..i + 1, st);
+                let show = b.near(i..close + 1);
+                b.marker(i..i + 1, st, show);
                 b.literal(i + 1..close, st);
-                b.marker(close..close + 1, st);
+                b.marker(close..close + 1, st, show);
                 i = close + 1;
             }
             Match::Link { mid, end } => {
                 let st = Style { link: true, ..base };
-                b.marker(i..i + 1, st);
+                let show = b.near(i..end + 1);
+                b.marker(i..i + 1, st, show);
                 let d0 = b.display.len();
                 inline(b, i + 1..mid, st);
                 let d1 = b.display.len();
-                b.links.push((d0..d1, s[mid + 2..end].to_string()));
+                // links open on click only while their syntax is hidden
+                if !show {
+                    b.links.push((d0..d1, s[mid + 2..end].to_string()));
+                }
                 b.marker(
                     mid..end + 1,
                     Style {
@@ -485,14 +524,16 @@ fn inline(b: &mut Builder, range: Range<usize>, base: Style) {
                         muted: true,
                         ..base
                     },
+                    show,
                 );
                 i = end + 1;
             }
             Match::Emph { len, close, style } => {
                 let st = style(base);
-                b.marker(i..i + len, st);
+                let show = b.near(i..close + len);
+                b.marker(i..i + len, st, show);
                 inline(b, i + len..close, st);
-                b.marker(close..close + len, st);
+                b.marker(close..close + len, st, show);
                 i = close + len;
             }
         }
@@ -508,7 +549,7 @@ mod tests {
     use super::*;
 
     fn disp(l: &str) -> String {
-        render_line(l, false, None).display
+        render_line(l, None, None).display
     }
 
     #[test]
@@ -523,27 +564,42 @@ mod tests {
         assert_eq!(disp("> quote"), "quote");
     }
 
+    fn at(l: &str, caret: usize) -> String {
+        render_line(l, Some(caret..caret), None).display
+    }
+
     #[test]
-    fn raw_keeps_everything() {
-        let v = render_line("# **x**", true, None);
-        assert_eq!(v.display, "# **x**");
+    fn markers_show_only_near_caret() {
+        // caret inside / right after a span: its markers show, formatting applies
+        let v = render_line("a **b** c", Some(7..7), None);
+        assert_eq!(v.display, "a **b** c");
         assert!(v.spans.iter().any(|(_, s)| s.marker));
+        assert!(v.spans.iter().any(|(_, s)| s.bold && !s.marker));
+        // caret elsewhere on the line: hidden
+        assert_eq!(at("a **b** c", 9), "a b c");
+        assert_eq!(at("a **b** c **d**", 15), "a b c **d**");
+        // block prefixes show only while the caret is inside them
+        assert_eq!(at("# **x**", 0), "# x");
+        assert_eq!(at("# title", 7), "title");
+        assert_eq!(at("- [ ] t", 6), "\u{2002}\u{2002}t");
+        assert_eq!(at("- [ ] t", 3), "- [ ] t");
+        assert_eq!(render_line("- [ ] t", Some(3..3), None).checkbox_at, None);
     }
 
     #[test]
     fn lists_and_tasks() {
-        let v = render_line("- [x] done", false, None);
+        let v = render_line("- [x] done", None, None);
         assert_eq!(v.block, Block::Task(true));
         assert_eq!(v.display, "\u{2002}\u{2002}done");
         assert_eq!(v.checkbox_at, Some(0));
-        let v = render_line("  - item", false, None);
+        let v = render_line("  - item", None, None);
         assert_eq!(v.block, Block::Bullet);
-        assert_eq!(render_line("3. x", false, None).block, Block::Ordered);
+        assert_eq!(render_line("3. x", None, None).block, Block::Ordered);
     }
 
     #[test]
     fn mapping() {
-        let v = render_line("a **b** c", false, None);
+        let v = render_line("a **b** c", None, None);
         assert_eq!(v.display, "a b c");
         assert_eq!(v.display_to_source(0), 0);
         assert_eq!(v.display_to_source(2), 4); // 'b'
@@ -555,7 +611,7 @@ mod tests {
     #[test]
     fn spans_cover_display() {
         for l in ["x **y** `z` [a](b) ~~c~~ _d_", "# h", "- [ ] t", "plain"] {
-            let v = render_line(l, false, None);
+            let v = render_line(l, None, None);
             let mut at = 0;
             for (r, _) in &v.spans {
                 assert_eq!(r.start, at, "{l}");
@@ -570,10 +626,10 @@ mod tests {
         let lines = ["```rust", "let *x* = 1;", "```", "*y*"];
         let st = code_state(&lines);
         assert_eq!(
-            render_line(lines[1], false, st[1].clone()).display,
+            render_line(lines[1], None, st[1].clone()).display,
             "let *x* = 1;"
         );
-        assert_eq!(render_line(lines[0], false, st[0].clone()).display, "rust");
-        assert_eq!(render_line(lines[3], false, st[3].clone()).display, "y");
+        assert_eq!(render_line(lines[0], None, st[0].clone()).display, "rust");
+        assert_eq!(render_line(lines[3], None, st[3].clone()).display, "y");
     }
 }

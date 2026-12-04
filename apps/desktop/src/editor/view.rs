@@ -388,7 +388,7 @@ impl Editor {
         let layout = self.layout.as_ref()?;
         let local = p - layout.origin;
         let line = Self::line_at_y(layout, local.y)?;
-        if line.view.raw || local.y < line.top || local.y > line.top + line.height {
+        if local.y < line.top || local.y > line.top + line.height {
             return None;
         }
         if let Some(at) = line.view.checkbox_at {
@@ -1093,18 +1093,22 @@ impl Element for EditorElement {
         let raw_lines: Vec<&str> = text.split('\n').collect();
         let code = code_state(&raw_lines);
 
-        // which lines show raw markdown
+        // the selection, relative to each line it touches
         let mut offsets = Vec::with_capacity(raw_lines.len());
         let mut at = 0;
         for l in &raw_lines {
             offsets.push(at..at + l.len());
             at += l.len() + 1;
         }
-        let mut raw: Vec<bool> = offsets
+        let mut active: Vec<Option<Range<usize>>> = offsets
             .iter()
-            .map(|r| focused && sel.start <= r.end && sel.end >= r.start)
+            .map(|r| {
+                (focused && sel.start <= r.end && sel.end >= r.start).then(|| {
+                    sel.start.max(r.start) - r.start..sel.end.min(r.end) - r.start
+                })
+            })
             .collect();
-        // a raw line inside a code block makes its fences raw too
+        // a code block being edited shows its fences too
         let mut i = 0;
         while i < raw_lines.len() {
             if code[i] == Some(Block::Fence) {
@@ -1114,9 +1118,9 @@ impl Element for EditorElement {
                     end += 1;
                 }
                 let end = end.min(raw_lines.len() - 1);
-                if (start..=end).any(|k| raw[k]) {
-                    for r in raw.iter_mut().take(end + 1).skip(start) {
-                        *r = true;
+                if (start..=end).any(|k| active[k].is_some()) {
+                    for a in active.iter_mut().take(end + 1).skip(start) {
+                        a.get_or_insert(0..0);
                     }
                 }
                 i = end + 1;
@@ -1128,7 +1132,7 @@ impl Element for EditorElement {
         let mut lines = Vec::with_capacity(raw_lines.len());
         let mut y = px(0.);
         for (idx, line) in raw_lines.iter().enumerate() {
-            let view = render_line(line, raw[idx], code[idx].clone());
+            let view = render_line(line, active[idx].clone(), code[idx].clone());
             let block = view.block.clone();
             let font_size = match block {
                 Block::Heading(l) => theme::heading_size(l),
@@ -1325,8 +1329,8 @@ impl Element for EditorElement {
                     cx,
                 );
 
-                // bullets & checkboxes on rendered lines
-                if !line.view.raw {
+                // bullets & checkboxes whose syntax is hidden
+                {
                     let lh = line.line_height;
                     if let Some(at) = line.view.bullet_at
                         && let Some(p) = line.wrapped.position_for_index(at, lh)
