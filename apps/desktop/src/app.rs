@@ -71,9 +71,19 @@ struct Gesture {
     acc_zoom: f32,
     last: Option<Instant>,
     fired: bool,
+    /// A horizontal swipe is dragging the note (axis locked until release).
+    swiping: bool,
 }
 
-const SWIPE_THRESHOLD: f32 = 70.0;
+/// How far a swipe must drag the note to switch on release.
+const SWIPE_THRESHOLD: f32 = 110.0;
+/// No scroll events for this long = fingers lifted (GPUI has no end phase).
+const SWIPE_RELEASE: Duration = Duration::from_millis(140);
+/// Drag resistance when there is no note to switch to.
+const SWIPE_RUBBER: f32 = 0.25;
+/// Slide-in distance when switching with the keyboard / after a swipe.
+const SLIDE_KEYS: f32 = 36.0;
+const SLIDE_SWIPE: f32 = 140.0;
 const ZOOM_THRESHOLD: f32 = 60.0;
 const GESTURE_GAP: Duration = Duration::from_millis(260);
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
@@ -97,6 +107,7 @@ pub struct Scriba {
     session: Option<Session>,
     login: LoginState,
     gesture: Gesture,
+    swipe_release: Option<Task<()>>,
     pending_save: bool,
     save_task: Option<Task<()>>,
     rt: tokio::runtime::Handle,
@@ -157,6 +168,7 @@ impl Scriba {
             session,
             login: LoginState::Idle,
             gesture: Gesture::default(),
+            swipe_release: None,
             pending_save: false,
             save_task: None,
             rt,
@@ -334,7 +346,22 @@ impl Scriba {
         false
     }
 
+    /// Whether `go(dir)` would switch to another note.
+    fn can_go(&self, dir: i32) -> bool {
+        if dir > 0 {
+            let last = self.current + 1 >= self.notes.len();
+            !(last && self.current_note().is_some_and(|n| n.is_blank()))
+        } else {
+            self.current > 0
+        }
+    }
+
     fn go(&mut self, dir: i32, cx: &mut Context<Self>) {
+        self.go_from(dir, dir as f32 * SLIDE_KEYS, cx)
+    }
+
+    /// Switches note; the new one slides in from `slide` px.
+    fn go_from(&mut self, dir: i32, slide: f32, cx: &mut Context<Self>) {
         self.flush_save(cx);
         let i = self.current;
         let last = i + 1 >= self.notes.len();
@@ -361,7 +388,7 @@ impl Scriba {
             self.current = i - 1;
         }
         self.ensure_note();
-        self.load_current(Some(dir as f32), cx);
+        self.load_current(Some(slide), cx);
     }
 
     fn new_note(&mut self, cx: &mut Context<Self>) {
@@ -378,7 +405,7 @@ impl Scriba {
         self.notes.push(Note::new_local(now_ms()));
         self.current = self.notes.len() - 1;
         self.mode = Mode::Editor;
-        self.load_current(Some(1.0), cx);
+        self.load_current(Some(SLIDE_KEYS), cx);
     }
 
     fn open_index(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -703,16 +730,37 @@ impl Scriba {
             }
             return;
         }
-        if self.mode != Mode::Editor || d.x.abs() <= d.y.abs() {
+        if self.mode != Mode::Editor || (!self.gesture.swiping && d.x.abs() <= d.y.abs()) {
             return;
         }
+        // the note follows the fingers; the switch happens on release
+        self.gesture.swiping = true;
         self.gesture.acc_x += d.x;
-        if self.gesture.acc_x <= -SWIPE_THRESHOLD {
-            self.gesture.fired = true;
-            self.go(1, cx);
-        } else if self.gesture.acc_x >= SWIPE_THRESHOLD {
-            self.gesture.fired = true;
-            self.go(-1, cx);
+        let acc = self.gesture.acc_x;
+        let dir = if acc < 0. { 1 } else { -1 };
+        let dx = if self.can_go(dir) {
+            acc
+        } else {
+            acc * SWIPE_RUBBER
+        };
+        self.editor.update(cx, |e, cx| e.set_drag(dx, cx));
+        self.swipe_release = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SWIPE_RELEASE).await;
+            let _ = this.update(cx, |this, cx| this.end_swipe(cx));
+        }));
+    }
+
+    /// Fingers lifted: switch note if dragged far enough, else snap back.
+    fn end_swipe(&mut self, cx: &mut Context<Self>) {
+        self.swipe_release = None;
+        let acc = self.gesture.acc_x;
+        self.gesture.acc_x = 0.;
+        self.gesture.swiping = false;
+        let dir = if acc < 0. { 1 } else { -1 };
+        if self.mode == Mode::Editor && acc.abs() >= SWIPE_THRESHOLD && self.can_go(dir) {
+            self.go_from(dir, dir as f32 * SLIDE_SWIPE, cx);
+        } else {
+            self.editor.update(cx, |e, cx| e.cancel_drag(cx));
         }
     }
 
@@ -762,7 +810,7 @@ impl Scriba {
             let i = self.current;
             self.delete_at(i);
             self.ensure_note();
-            self.load_current(Some(-1.0), cx);
+            self.load_current(Some(-SLIDE_KEYS), cx);
             window.focus(&self.editor.focus_handle(cx));
         }
     }

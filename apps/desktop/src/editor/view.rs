@@ -156,8 +156,10 @@ pub struct Editor {
     scroll_to_cursor: bool,
     is_selecting: bool,
     reported_version: u64,
-    /// Note-switch animation: (started, direction -1/+1).
-    slide: Option<(Instant, f32)>,
+    /// Horizontal offset while a swipe is dragging the note.
+    drag_x: f32,
+    /// Offset animation towards rest (note switch or swipe snap-back).
+    anim: Option<OffsetAnim>,
     /// The last whole-line copy, to paste it as a line.
     line_clipboard: Option<String>,
     pub placeholder: &'static str,
@@ -171,7 +173,43 @@ impl Focusable for Editor {
     }
 }
 
-const SLIDE: Duration = Duration::from_millis(170);
+/// Animates the note's horizontal offset (and opacity) back to rest.
+#[derive(Clone, Copy)]
+struct OffsetAnim {
+    start: Instant,
+    duration: Duration,
+    from_x: f32,
+    from_alpha: f32,
+}
+
+impl OffsetAnim {
+    fn new(from_x: f32, from_alpha: f32) -> Self {
+        // longer trips take a bit longer, so they stay readable
+        let ms = 160.0 + from_x.abs().min(240.0) * 0.6;
+        Self {
+            start: Instant::now(),
+            duration: Duration::from_secs_f32(ms / 1000.0),
+            from_x,
+            from_alpha,
+        }
+    }
+
+    /// (offset, alpha, finished)
+    fn at(&self) -> (f32, f32, bool) {
+        let t = (self.start.elapsed().as_secs_f32() / self.duration.as_secs_f32()).min(1.0);
+        let e = ease_out(t);
+        (
+            self.from_x * (1.0 - e),
+            self.from_alpha + (1.0 - self.from_alpha) * e,
+            t >= 1.0,
+        )
+    }
+}
+
+/// Opacity of a note being dragged `dx` pixels away.
+fn drag_alpha(dx: f32) -> f32 {
+    1.0 - 0.6 * (dx.abs() / 240.0).min(1.0)
+}
 
 impl Editor {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -185,18 +223,20 @@ impl Editor {
             scroll_to_cursor: false,
             is_selecting: false,
             reported_version: 0,
-            slide: None,
+            drag_x: 0.,
+            anim: None,
             line_clipboard: None,
             placeholder: "Start typing…",
         }
     }
 
-    /// Loads another note's text (no history, caret at the end).
+    /// Loads another note's text (no history, caret at the end). With
+    /// `slide_from` the note slides in from that horizontal offset (px).
     pub fn load(
         &mut self,
         text: String,
         read_only: bool,
-        slide_dir: Option<f32>,
+        slide_from: Option<f32>,
         cx: &mut Context<Self>,
     ) {
         let end = text.len();
@@ -207,8 +247,25 @@ impl Editor {
         self.scroll_y = px(0.);
         self.scroll_to_cursor = true;
         self.marked_range = None;
-        self.slide = slide_dir.map(|d| (Instant::now(), d));
+        self.drag_x = 0.;
+        self.anim = slide_from.map(|x| OffsetAnim::new(x, 0.35));
         cx.notify();
+    }
+
+    /// Moves the note with a swipe in progress.
+    pub fn set_drag(&mut self, dx: f32, cx: &mut Context<Self>) {
+        self.drag_x = dx;
+        self.anim = None;
+        cx.notify();
+    }
+
+    /// Swipe released without switching: the note snaps back.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag_x != 0. {
+            self.anim = Some(OffsetAnim::new(self.drag_x, drag_alpha(self.drag_x)));
+            self.drag_x = 0.;
+            cx.notify();
+        }
     }
 
     /// Applies a remote change to the open note, keeping the caret.
@@ -1085,20 +1142,15 @@ impl Element for EditorElement {
         let editor = self.editor.read(cx);
         let text = editor.buffer.text().to_string();
         let sel = editor.buffer.sel.range();
-        let slide = editor.slide;
-
-        let (slide_dx, alpha) = match slide {
-            Some((t0, dir)) => {
-                let t = (t0.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
-                if t < 1.0 {
+        let (slide_dx, alpha, anim_done) = match editor.anim {
+            Some(a) => {
+                let (x, alpha, done) = a.at();
+                if !done {
                     window.request_animation_frame();
                 }
-                (
-                    px(dir * 36.0 * (1.0 - ease_out(t))),
-                    0.35 + 0.65 * ease_out(t),
-                )
+                (px(x), alpha, done)
             }
-            None => (px(0.), 1.0),
+            None => (px(editor.drag_x), drag_alpha(editor.drag_x), false),
         };
 
         let text_width = (bounds.size.width - px(theme::PAD_X * 2.0)).max(px(40.));
@@ -1223,10 +1275,8 @@ impl Element for EditorElement {
             ed.scroll_y = ed.scroll_y.max(px(0.)).min(max_scroll);
             layout.origin.y -= ed.scroll_y;
             ed.layout = Some(layout);
-            if let Some((t0, _)) = ed.slide
-                && t0.elapsed() >= SLIDE
-            {
-                ed.slide = None;
+            if anim_done {
+                ed.anim = None;
             }
         });
     }
