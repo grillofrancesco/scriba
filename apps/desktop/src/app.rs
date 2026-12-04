@@ -853,8 +853,6 @@ impl Scriba {
             .justify_between()
             .when(visible, |d| {
                 d.bg(theme::header_bg())
-                    .border_b_1()
-                    .border_color(theme::border())
             })
             .opacity(if visible { 1.0 } else { 0.0 })
             .on_hover(cx.listener(|this, h: &bool, _, cx| {
