@@ -1440,9 +1440,12 @@ impl Element for EditorElement {
             let total = layout.content_height + px(theme::PAD_TOP + theme::PAD_BOTTOM);
             let view_h = bounds.size.height;
             if total > view_h + px(1.) {
-                let thumb_h = (view_h * (view_h / total)).max(px(28.));
+                // keep the thumb clear of the rounded window corners
+                let inset = px(theme::WINDOW_RADIUS);
+                let track = view_h - inset * 2.;
+                let thumb_h = (track * (view_h / total)).max(px(28.));
                 let max_scroll = total - view_h;
-                let y = bounds.top() + (view_h - thumb_h) * (scroll_y / max_scroll);
+                let y = bounds.top() + inset + (track - thumb_h) * (scroll_y / max_scroll);
                 window.paint_quad(
                     fill(
                         Bounds::new(point(bounds.right() - px(5.), y), size(px(3.), thumb_h)),

@@ -8,8 +8,8 @@ mod sync;
 mod theme;
 
 use gpui::{
-    App, AppContext as _, Application, Bounds, WindowBounds, WindowDecorations, WindowKind,
-    WindowOptions, point, px, size,
+    App, AppContext as _, Application, Bounds, WindowBackgroundAppearance, WindowBounds,
+    WindowDecorations, WindowKind, WindowOptions, point, px, size,
 };
 
 const HELP: &str = "scriba — lightweight synced notes
@@ -121,6 +121,8 @@ fn main() {
             app_id: Some("scriba".into()),
             window_min_size: Some(size(px(260.), px(220.))),
             window_decorations: Some(WindowDecorations::Client),
+            // transparent so the rounded corners show the desktop behind
+            window_background: WindowBackgroundAppearance::Transparent,
             ..Default::default()
         };
 

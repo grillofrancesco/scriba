@@ -16,6 +16,8 @@ pub const WINDOW_W: f32 = 380.0;
 pub const WINDOW_H: f32 = 460.0;
 pub const WINDOW_MARGIN: f32 = 24.0;
 pub const HEADER_H: f32 = 34.0;
+/// Corner radius of the (client-decorated) window.
+pub const WINDOW_RADIUS: f32 = 10.0;
 pub const DOT_SPACING: f32 = 18.0;
 
 fn c(hex: u32) -> Hsla {
