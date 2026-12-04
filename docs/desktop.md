@@ -15,6 +15,7 @@ apps/desktop/src
 ├── auth.rs          loopback sign-in + JWT
 ├── ipc.rs           unix socket for --toggle, GNOME shortcut installer
 ├── config.rs
+├── fonts.rs         fonts bundled from assets/fonts/ (Inter); add families here
 └── theme.rs         light theme (colors, fonts, sizes)
 ```
 

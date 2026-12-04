@@ -2,6 +2,7 @@ mod app;
 mod auth;
 mod config;
 mod editor;
+mod fonts;
 mod ipc;
 mod store;
 mod sync;
@@ -84,6 +85,7 @@ fn main() {
     let rt = runtime.handle().clone();
 
     Application::new().run(move |cx: &mut App| {
+        fonts::register(cx);
         cx.bind_keys(editor::view::bindings());
         cx.bind_keys(app::bindings());
 

@@ -1,8 +1,10 @@
 //! Light theme (antinote-inspired). Dark theme can come later.
 
+use crate::fonts;
 use gpui::{Background, Hsla, linear_color_stop, linear_gradient, rgb, rgba};
 
-pub const UI_FONT: &str = "Adwaita Sans";
+/// Bundled (see `fonts.rs`), so bold/italic weights are always available.
+pub const UI_FONT: &str = fonts::INTER.name;
 pub const MONO_FONT: &str = "JetBrains Mono";
 
 pub const FONT_SIZE: f32 = 15.0;
