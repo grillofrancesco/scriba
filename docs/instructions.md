@@ -58,7 +58,6 @@ Useful variants (in `apps/desktop`):
 
 ```bash
 SCRIBA_OFFLINE=1 cargo run      # no sign-in, local notes only
-SCRIBA_X11=1 cargo run          # via XWayland: bottom-right corner, always on top
 RUST_LOG=info cargo run         # logging (sync, auth)
 cargo test                      # editor / markdown / store unit tests
 ./target/release/scriba --install-shortcut   # once: Super+Shift+N → scriba --toggle

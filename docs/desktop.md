@@ -71,15 +71,9 @@ hotkey is a GNOME custom shortcut running `scriba --toggle`, installed with
 | Feature | GNOME (Wayland) — now | Plan for other platforms |
 | --- | --- | --- |
 | Always on top | ❌ not available to Wayland clients on Mutter | KDE / Sway / Hyprland: `wlr-layer-shell` overlay surface. macOS: `NSPanel` floating level. Windows: `HWND_TOPMOST`. |
-| Bottom-right placement | ❌ compositor chooses the position | layer-shell anchors (bottom+right, margin); macOS/Windows set the frame directly |
 | Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey`; Windows `RegisterHotKey` |
 | Pinch to overview | ❌ GPUI 0.2 doesn't receive Wayland pinch gestures → Ctrl+scroll / Ctrl+O / button | wire `zwp_pointer_gestures` (or upgrade GPUI when it lands); macOS magnify events |
 | Hide instead of exit | ❌ (see "Reduce") | macOS/Windows can hide the window and keep sync running |
-
-**Workaround on GNOME:** `SCRIBA_X11=1 scriba` runs the app through XWayland
-as a notification-type window: it opens in the bottom-right corner and stays
-above other windows (Mutter honours both for X11 clients). Text is slightly
-less crisp on fractional scaling.
 
 ## Later
 

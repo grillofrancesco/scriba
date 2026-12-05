@@ -10,7 +10,7 @@ mod theme;
 
 use gpui::{
     App, AppContext as _, Application, Bounds, WindowBackgroundAppearance, WindowBounds,
-    WindowDecorations, WindowKind, WindowOptions, point, px, size,
+    WindowDecorations, WindowKind, WindowOptions, px, size,
 };
 
 const HELP: &str = "scriba — lightweight synced notes
@@ -22,8 +22,6 @@ USAGE:
 
 ENV:
   SCRIBA_OFFLINE=1            skip sign-in, local notes only
-  SCRIBA_X11=1                run through XWayland (lets the window sit in
-                              the bottom-right corner, above other windows)
   SCRIBA_CONVEX_URL, SCRIBA_CONVEX_SITE_URL, SCRIBA_WEB_URL
   RUST_LOG=info               logging
 ";
@@ -62,12 +60,6 @@ fn main() {
     // TLS connection, killing the Convex websocket worker.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-    if std::env::var("SCRIBA_X11").is_ok_and(|v| v == "1") {
-        // Safety: single-threaded at this point.
-        unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
-    }
-    let x11 = std::env::var_os("WAYLAND_DISPLAY").is_none();
-
     let ipc_rx = match ipc::listen() {
         Ok(rx) => Some(rx),
         Err(e) => {
@@ -90,33 +82,14 @@ fn main() {
         cx.bind_keys(app::bindings());
 
         let win_size = size(px(theme::WINDOW_W), px(theme::WINDOW_H));
-        // Bottom-right corner. Wayland compositors ignore client positions;
-        // X11 honours it (see docs/desktop.md).
-        let bounds = cx
-            .primary_display()
-            .map(|d| {
-                let b = d.bounds();
-                let m = px(theme::WINDOW_MARGIN);
-                Bounds::new(
-                    point(
-                        b.right() - win_size.width - m,
-                        b.bottom() - win_size.height - m - px(32.),
-                    ),
-                    win_size,
-                )
-            })
-            .unwrap_or_else(|| Bounds::centered(None, win_size, cx));
+        let bounds = Bounds::centered(None, win_size, cx);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: None,
             focus: true,
             show: true,
-            kind: if x11 {
-                WindowKind::PopUp
-            } else {
-                WindowKind::Normal
-            },
+            kind: WindowKind::Normal,
             is_movable: true,
             is_resizable: true,
             is_minimizable: true,
