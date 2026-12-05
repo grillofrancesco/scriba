@@ -56,10 +56,16 @@ pub enum SyncEvent {
     Status(SyncStatus),
     Notes(Vec<RemoteNote>),
     /// The server stored version `updated_at`.
-    Pushed { uuid: String, updated_at: i64 },
+    Pushed {
+        uuid: String,
+        updated_at: i64,
+    },
     /// The server kept its own copy (same or newer clock): version
     /// `updated_at` lost the last-write-wins race.
-    Superseded { uuid: String, updated_at: i64 },
+    Superseded {
+        uuid: String,
+        updated_at: i64,
+    },
     /// The server refused version `updated_at` with an application error
     /// (read-only, not a member, too large, ...). Retrying won't help.
     PushRejected {

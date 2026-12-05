@@ -1,20 +1,25 @@
 //! Light theme (antinote-inspired). Dark theme can come later.
 
-use gpui::{Hsla, Rgba, rgb, rgba};
+use crate::fonts;
+use gpui::{Background, Hsla, linear_color_stop, linear_gradient, rgb, rgba};
 
-pub const UI_FONT: &str = "Adwaita Sans";
+/// Bundled (see `fonts.rs`), so bold/italic weights are always available.
+pub const UI_FONT: &str = fonts::INTER.name;
 pub const MONO_FONT: &str = "JetBrains Mono";
 
 pub const FONT_SIZE: f32 = 15.0;
 pub const LINE_HEIGHT: f32 = 1.55;
 pub const PAD_X: f32 = 22.0;
-pub const PAD_TOP: f32 = 40.0;
+/// Text starts right below the (floating) header.
+pub const PAD_TOP: f32 = HEADER_H;
 pub const PAD_BOTTOM: f32 = 28.0;
 
 pub const WINDOW_W: f32 = 380.0;
 pub const WINDOW_H: f32 = 460.0;
 pub const WINDOW_MARGIN: f32 = 24.0;
 pub const HEADER_H: f32 = 34.0;
+/// Corner radius of the (client-decorated) window.
+pub const WINDOW_RADIUS: f32 = 10.0;
 pub const DOT_SPACING: f32 = 18.0;
 
 fn c(hex: u32) -> Hsla {
@@ -54,8 +59,13 @@ pub fn border() -> Hsla {
 pub fn scrollbar() -> Hsla {
     ca(0x26241f30)
 }
-pub fn header_bg() -> Rgba {
-    rgba(0xfbfaf7ee)
+/// Background colour fading to transparent, top to bottom.
+pub fn header_bg() -> Background {
+    linear_gradient(
+        180.,
+        linear_color_stop(bg(), 0.),
+        linear_color_stop(Hsla { a: 0., ..bg() }, 1.),
+    )
 }
 pub fn ok() -> Hsla {
     c(0x3aa267)

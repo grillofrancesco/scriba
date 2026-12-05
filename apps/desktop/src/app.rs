@@ -71,9 +71,43 @@ struct Gesture {
     acc_zoom: f32,
     last: Option<Instant>,
     fired: bool,
+    /// A horizontal swipe is dragging the note (axis locked until release).
+    swiping: bool,
+    /// Recent (time, acc_x) samples, to measure the release velocity.
+    samples: Vec<(Instant, f32)>,
 }
 
-const SWIPE_THRESHOLD: f32 = 70.0;
+impl Gesture {
+    /// Horizontal velocity (px/ms) over the last moments of the swipe.
+    fn velocity(&self) -> f32 {
+        let Some(&(t1, x1)) = self.samples.last() else {
+            return 0.;
+        };
+        let Some(&(t0, x0)) = self
+            .samples
+            .iter()
+            .find(|(t, _)| t1.duration_since(*t) <= SWIPE_VELOCITY_WINDOW)
+        else {
+            return 0.;
+        };
+        let dt = t1.duration_since(t0).as_secs_f32() * 1000.;
+        if dt < 1. { 0. } else { (x1 - x0) / dt }
+    }
+}
+
+/// Fraction of the page width a swipe must drag to switch on release.
+const SWIPE_THRESHOLD: f32 = 0.3;
+/// A release faster than this (px/ms) towards a note switches too (flick).
+const SWIPE_FLICK: f32 = 0.5;
+const SWIPE_VELOCITY_WINDOW: Duration = Duration::from_millis(80);
+/// No scroll events for this long = fingers lifted (GPUI has no end phase).
+const SWIPE_RELEASE: Duration = Duration::from_millis(110);
+/// Drag resistance when there is no note to switch to.
+const SWIPE_RUBBER: f32 = 0.25;
+/// Gap between pages while swiping (matches the editor's PAGE_GAP).
+const PAGE_GAP: f32 = 24.0;
+/// Slide-in distance when switching with the keyboard.
+const SLIDE_KEYS: f32 = 36.0;
 const ZOOM_THRESHOLD: f32 = 60.0;
 const GESTURE_GAP: Duration = Duration::from_millis(260);
 const SAVE_DEBOUNCE: Duration = Duration::from_millis(350);
@@ -97,6 +131,7 @@ pub struct Scriba {
     session: Option<Session>,
     login: LoginState,
     gesture: Gesture,
+    swipe_release: Option<Task<()>>,
     pending_save: bool,
     save_task: Option<Task<()>>,
     rt: tokio::runtime::Handle,
@@ -157,6 +192,7 @@ impl Scriba {
             session,
             login: LoginState::Idle,
             gesture: Gesture::default(),
+            swipe_release: None,
             pending_save: false,
             save_task: None,
             rt,
@@ -334,7 +370,40 @@ impl Scriba {
         false
     }
 
+    /// Whether `go(dir)` would switch to another note.
+    fn can_go(&self, dir: i32) -> bool {
+        if dir > 0 {
+            let last = self.current + 1 >= self.notes.len();
+            !(last && self.current_note().is_some_and(|n| n.is_blank()))
+        } else {
+            self.current > 0
+        }
+    }
+
+    /// Text of the note `go(dir)` would show ("" for a new note), if any.
+    fn neighbor_text(&self, dir: i32) -> Option<String> {
+        if !self.can_go(dir) {
+            return None;
+        }
+        let i = if dir > 0 {
+            self.current + 1
+        } else {
+            self.current - 1
+        };
+        Some(
+            self.notes
+                .get(i)
+                .map(|n| n.content.clone())
+                .unwrap_or_default(),
+        )
+    }
+
     fn go(&mut self, dir: i32, cx: &mut Context<Self>) {
+        self.go_from(dir, dir as f32 * SLIDE_KEYS, cx)
+    }
+
+    /// Switches note; the new one slides in from `slide` px.
+    fn go_from(&mut self, dir: i32, slide: f32, cx: &mut Context<Self>) {
         self.flush_save(cx);
         let i = self.current;
         let last = i + 1 >= self.notes.len();
@@ -361,7 +430,7 @@ impl Scriba {
             self.current = i - 1;
         }
         self.ensure_note();
-        self.load_current(Some(dir as f32), cx);
+        self.load_current(Some(slide), cx);
     }
 
     fn new_note(&mut self, cx: &mut Context<Self>) {
@@ -378,7 +447,7 @@ impl Scriba {
         self.notes.push(Note::new_local(now_ms()));
         self.current = self.notes.len() - 1;
         self.mode = Mode::Editor;
-        self.load_current(Some(1.0), cx);
+        self.load_current(Some(SLIDE_KEYS), cx);
     }
 
     fn open_index(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -573,9 +642,7 @@ impl Scriba {
                             let _ = self.store.delete_row(&r.uuid);
                             continue;
                         }
-                        if n.content != r.content
-                            && open_uuid.as_deref() == Some(r.uuid.as_str())
-                        {
+                        if n.content != r.content && open_uuid.as_deref() == Some(r.uuid.as_str()) {
                             open_changed = Some(r.content.clone());
                         }
                         n.content = r.content.clone();
@@ -703,16 +770,56 @@ impl Scriba {
             }
             return;
         }
-        if self.mode != Mode::Editor || d.x.abs() <= d.y.abs() {
+        if self.mode != Mode::Editor || (!self.gesture.swiping && d.x.abs() <= d.y.abs()) {
             return;
         }
+        // the note follows the fingers with its neighbour beside it; the
+        // switch happens on release
+        self.gesture.swiping = true;
         self.gesture.acc_x += d.x;
-        if self.gesture.acc_x <= -SWIPE_THRESHOLD {
-            self.gesture.fired = true;
-            self.go(1, cx);
-        } else if self.gesture.acc_x >= SWIPE_THRESHOLD {
-            self.gesture.fired = true;
-            self.go(-1, cx);
+        let acc = self.gesture.acc_x;
+        self.gesture.samples.push((now, acc));
+        self.gesture
+            .samples
+            .retain(|(t, _)| now.duration_since(*t) <= SWIPE_VELOCITY_WINDOW * 2);
+        let dir = if acc < 0. { 1 } else { -1 };
+        let peek = self.neighbor_text(dir);
+        let dx = if peek.is_some() {
+            acc
+        } else {
+            acc * SWIPE_RUBBER
+        };
+        self.editor.update(cx, |e, cx| e.set_drag(dx, peek, cx));
+        self.swipe_release = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SWIPE_RELEASE).await;
+            let _ = this.update(cx, |this, cx| this.end_swipe(cx));
+        }));
+    }
+
+    /// Fingers lifted: switch note if dragged far enough, else snap back.
+    fn end_swipe(&mut self, cx: &mut Context<Self>) {
+        self.swipe_release = None;
+        let acc = self.gesture.acc_x;
+        let v = self.gesture.velocity();
+        self.gesture.acc_x = 0.;
+        self.gesture.swiping = false;
+        self.gesture.samples.clear();
+        let dir = if acc < 0. { 1 } else { -1 };
+        let (width, drag_x, old_text) = {
+            let e = self.editor.read(cx);
+            (e.page_width(), e.drag_x(), e.buffer.text().to_string())
+        };
+        // GNOME-like: far enough, or a flick towards the neighbour
+        let far = acc.abs() >= width * SWIPE_THRESHOLD;
+        let flick = v.abs() >= SWIPE_FLICK && v.signum() == acc.signum();
+        if self.mode == Mode::Editor && (far || flick) && self.can_go(dir) {
+            // the new note continues from where it was peeking
+            let from = drag_x + dir as f32 * (width + PAGE_GAP);
+            self.go_from(dir, from, cx);
+            self.editor
+                .update(cx, |e, cx| e.swipe_in(from, old_text, cx));
+        } else {
+            self.editor.update(cx, |e, cx| e.cancel_drag(cx));
         }
     }
 
@@ -762,7 +869,7 @@ impl Scriba {
             let i = self.current;
             self.delete_at(i);
             self.ensure_note();
-            self.load_current(Some(-1.0), cx);
+            self.load_current(Some(-SLIDE_KEYS), cx);
             window.focus(&self.editor.focus_handle(cx));
         }
     }
@@ -792,7 +899,11 @@ impl Scriba {
                 .is_some_and(|(at, _)| *at == n.updated_at)
         }) {
             let msg = &self.rejected[&n.uuid].1;
-            let name = if n.title.is_empty() { "a note" } else { n.title.as_str() };
+            let name = if n.title.is_empty() {
+                "a note"
+            } else {
+                n.title.as_str()
+            };
             return format!("Not synced ({name}): {msg}");
         }
         let base = match &self.sync_status {
@@ -811,10 +922,6 @@ impl Scriba {
 
     fn render_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let visible = self.header_hover || self.mode == Mode::Overview;
-        let label: SharedString = match self.mode {
-            Mode::Overview => format!("{} notes", self.notes.len()).into(),
-            _ => format!("{} / {}", self.current + 1, self.notes.len()).into(),
-        };
         let icon_btn = |id: &'static str| {
             div()
                 .id(id)
@@ -838,7 +945,8 @@ impl Scriba {
                     .gap(px(2.))
                     .children((0..2).map(|_| div().size(px(5.)).rounded(px(1.)).bg(theme::muted())))
             }));
-        let glyph = |t: &'static str| div().text_size(px(17.)).text_color(theme::muted()).child(t);
+        let glyph =
+            |t: &'static str, color: Hsla| div().text_size(px(17.)).text_color(color).child(t);
 
         div()
             .id("header")
@@ -847,50 +955,48 @@ impl Scriba {
             .left_0()
             .right_0()
             .h(px(theme::HEADER_H))
+            .rounded_t(px(theme::WINDOW_RADIUS))
             .px(px(8.))
             .flex()
             .items_center()
             .justify_between()
-            .when(visible, |d| {
-                d.bg(theme::header_bg())
-                    .border_b_1()
-                    .border_color(theme::border())
-            })
+            .when(visible, |d| d.bg(theme::header_bg()))
             .opacity(if visible { 1.0 } else { 0.0 })
             .on_hover(cx.listener(|this, h: &bool, _, cx| {
                 this.header_hover = *h;
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-            .child(icon_btn("overview").child(grid_icon).on_click(cx.listener(
-                |this, _, window, cx| {
-                    this.toggle_overview(&ToggleOverview, window, cx);
-                },
-            )))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
-                    .text_color(theme::muted())
-                    .child(div().size(px(7.)).rounded_full().bg(self.status_color()))
-                    .child(label),
+                    .child(icon_btn("overview").child(grid_icon).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.toggle_overview(&ToggleOverview, window, cx);
+                        },
+                    )))
+                    .child(div().size(px(7.)).rounded_full().bg(self.status_color())),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(2.))
-                    .child(icon_btn("new").child(glyph("+")).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.new_note_action(&NewNote, window, cx);
-                        },
-                    )))
-                    .child(icon_btn("reduce").child(glyph("–")).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.reduce(cx);
-                        },
-                    ))),
+                    .child(
+                        icon_btn("new")
+                            .child(glyph("+", theme::muted()))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.new_note_action(&NewNote, window, cx);
+                            })),
+                    )
+                    .child(
+                        icon_btn("reduce")
+                            .child(glyph("×", theme::error()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.reduce(cx);
+                            })),
+                    ),
             )
     }
 
@@ -1128,7 +1234,10 @@ fn preview_text(content: &str) -> String {
             .trim()
             .trim_start_matches(['#', '>', '-', '*', '+'])
             .trim();
-        let l = l.trim_start_matches("[ ] ").trim_start_matches("[x] ");
+        let l = l
+            .trim_start_matches("[] ")
+            .trim_start_matches("[x] ")
+            .trim_start_matches("[X] ");
         if l.is_empty() || l.starts_with("```") {
             continue;
         }
@@ -1184,6 +1293,8 @@ impl Render for Scriba {
             .key_context("Scriba")
             .relative()
             .size_full()
+            .rounded(px(theme::WINDOW_RADIUS))
+            .overflow_hidden()
             .bg(theme::bg())
             .font_family(theme::UI_FONT)
             .text_color(theme::ink())

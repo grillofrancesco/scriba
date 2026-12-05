@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 // Tiny renderer for the Markdown subset Scriba supports:
 // headings, bold, italic, strikethrough, inline code, links, bullet/ordered
-// lists, checkboxes, quotes and fenced code blocks. No HTML passthrough.
+// lists, checkboxes, quotes, horizontal rules (---) and fenced code blocks. No HTML passthrough.
 
 type Block =
   | { kind: "heading"; level: number; text: string }
@@ -10,9 +10,15 @@ type Block =
   | { kind: "code"; lang: string; lines: string[] }
   | { kind: "list"; ordered: boolean; items: { text: string; checked: boolean | null; indent: number }[] }
   | { kind: "para"; lines: string[] }
+  | { kind: "rule" }
   | { kind: "blank" };
 
-const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(\[( |x|X)\]\s+)?(.*)$/;
+const RULE_RE = /^\s*-{3,}\s*$/;
+const LIST_RE = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+// tasks are `[] text` / `[x] text`, without a bullet
+const TASK_RE = /^(\s*)\[(x|X)?\](?:\s+(.*))?$/;
+
+const indentOf = (ws: string) => Math.floor(ws.replace(/\t/g, "  ").length / 2);
 
 function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
@@ -29,6 +35,11 @@ function parseBlocks(src: string): Block[] {
       blocks.push({ kind: "code", lang: fence[1], lines: body });
       continue;
     }
+    if (RULE_RE.test(line)) {
+      blocks.push({ kind: "rule" });
+      i++;
+      continue;
+    }
     const h = line.match(/^(#{1,6})\s+(.*)$/);
     if (h) {
       blocks.push({ kind: "heading", level: h[1].length, text: h[2] });
@@ -41,6 +52,17 @@ function parseBlocks(src: string): Block[] {
       blocks.push({ kind: "quote", lines: body });
       continue;
     }
+    if (TASK_RE.test(line)) {
+      const items: { text: string; checked: boolean | null; indent: number }[] = [];
+      while (i < lines.length) {
+        const m = lines[i].match(TASK_RE);
+        if (!m) break;
+        items.push({ text: m[3] ?? "", checked: !!m[2], indent: indentOf(m[1]) });
+        i++;
+      }
+      blocks.push({ kind: "list", ordered: false, items });
+      continue;
+    }
     const li = line.match(LIST_RE);
     if (li) {
       const ordered = /\d/.test(li[2]);
@@ -48,11 +70,7 @@ function parseBlocks(src: string): Block[] {
       while (i < lines.length) {
         const m = lines[i].match(LIST_RE);
         if (!m || /\d/.test(m[2]) !== ordered) break;
-        items.push({
-          text: m[5],
-          checked: m[3] ? m[4].toLowerCase() === "x" : null,
-          indent: Math.floor(m[1].replace(/\t/g, "  ").length / 2),
-        });
+        items.push({ text: m[3], checked: null, indent: indentOf(m[1]) });
         i++;
       }
       blocks.push({ kind: "list", ordered, items });
@@ -68,7 +86,9 @@ function parseBlocks(src: string): Block[] {
       i < lines.length &&
       lines[i].trim() !== "" &&
       !/^(#{1,6})\s|^\s*>|^\s*```/.test(lines[i]) &&
-      !LIST_RE.test(lines[i])
+      !LIST_RE.test(lines[i]) &&
+      !TASK_RE.test(lines[i]) &&
+      !RULE_RE.test(lines[i])
     ) {
       body.push(lines[i++]);
     }
@@ -77,8 +97,10 @@ function parseBlocks(src: string): Block[] {
   return blocks;
 }
 
+// bold is `*x*`, italic `_x_` (not inside words, so snake_case stays plain);
+// doubled `**` / `__` are plain text
 const INLINE_RE =
-  /(`[^`]+`)|(\*\*[^*]+\*\*|__[^_]+__)|(~~[^~]+~~)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\([^)\s]+\))/;
+  /(`[^`]+`)|((?<!\*)\*[^*\s][^*]*\*(?!\*))|(~~[^~]+~~)|((?<![\p{L}\p{N}_])_[^_\s][^_]*_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)\s]+\))/u;
 
 function safeHref(href: string) {
   return /^(https?:|mailto:)/i.test(href) ? href : undefined;
@@ -98,7 +120,7 @@ export function inline(text: string, keyPrefix = "i"): ReactNode[] {
     const tok = m[0];
     const key = `${keyPrefix}-${k++}`;
     if (m[1]) out.push(<code key={key}>{tok.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(2, -2), key)}</strong>);
+    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(1, -1), key)}</strong>);
     else if (m[3]) out.push(<del key={key}>{inline(tok.slice(2, -2), key)}</del>);
     else if (m[4]) out.push(<em key={key}>{inline(tok.slice(1, -1), key)}</em>);
     else if (m[5]) {
@@ -156,6 +178,8 @@ export function Markdown({ source }: { source: string }) {
                 ))}
               </p>
             );
+          case "rule":
+            return <hr key={i} />;
           case "blank":
             return null;
         }

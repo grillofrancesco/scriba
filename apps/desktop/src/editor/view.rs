@@ -3,7 +3,7 @@
 //! checkboxes and the scrollbar.
 
 use super::buffer::{Buffer, EditKind, Selection};
-use super::markdown::{Block, LineView, Style, code_state, render_line};
+use super::markdown::{Block, LineView, Style, TASK_PAD, code_state, render_line};
 use crate::theme;
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -137,6 +137,26 @@ struct LaidLine {
     x: Pixels,
 }
 
+const CHECKBOX_SIZE: f32 = 16.;
+/// Space between the checkbox and the task text.
+const CHECKBOX_GAP: f32 = 8.;
+
+impl LaidLine {
+    /// Checkbox bounds relative to the content origin, if one is painted.
+    fn checkbox(&self) -> Option<Bounds<Pixels>> {
+        let at = self.view.checkbox_at?;
+        let lh = self.line_height;
+        let start = self.wrapped.position_for_index(at, lh)?.x;
+        let text = self.wrapped.position_for_index(at + TASK_PAD.len(), lh)?.x;
+        let d = px(CHECKBOX_SIZE);
+        let x = (text - px(CHECKBOX_GAP) - d).max(start);
+        Some(Bounds::new(
+            point(self.x + x, self.top + (lh - d) / 2.),
+            size(d, d),
+        ))
+    }
+}
+
 struct Layout {
     bounds: Bounds<Pixels>,
     /// Where content y=0 is painted (includes scroll offset).
@@ -144,7 +164,24 @@ struct Layout {
     lines: Vec<LaidLine>,
     content_height: Pixels,
     text_width: Pixels,
+    peek: Option<PeekLayout>,
 }
+
+/// The neighbouring note, laid out read-only beside the current one.
+struct PeekLayout {
+    origin: Point<Pixels>,
+    lines: Vec<LaidLine>,
+    empty: bool,
+}
+
+/// A neighbouring note shown during a swipe; `side` +1 = right, -1 = left.
+struct Peek {
+    text: String,
+    side: f32,
+}
+
+/// Space between the current note and the one peeking in.
+const PAGE_GAP: f32 = 24.;
 
 pub struct Editor {
     pub buffer: Buffer,
@@ -156,8 +193,14 @@ pub struct Editor {
     scroll_to_cursor: bool,
     is_selecting: bool,
     reported_version: u64,
-    /// Note-switch animation: (started, direction -1/+1).
-    slide: Option<(Instant, f32)>,
+    /// Horizontal offset while a swipe is dragging the note.
+    drag_x: f32,
+    /// Offset animation towards rest (note switch or swipe snap-back).
+    anim: Option<OffsetAnim>,
+    /// Neighbouring note shown beside this one while swiping.
+    peek: Option<Peek>,
+    /// Editor width at the last layout (swipe geometry).
+    width: f32,
     /// The last whole-line copy, to paste it as a line.
     line_clipboard: Option<String>,
     pub placeholder: &'static str,
@@ -171,7 +214,43 @@ impl Focusable for Editor {
     }
 }
 
-const SLIDE: Duration = Duration::from_millis(170);
+/// Animates the note's horizontal offset (and opacity) back to rest.
+#[derive(Clone, Copy)]
+struct OffsetAnim {
+    start: Instant,
+    duration: Duration,
+    from_x: f32,
+    from_alpha: f32,
+}
+
+impl OffsetAnim {
+    fn new(from_x: f32, from_alpha: f32) -> Self {
+        // longer trips take a bit longer, so they stay readable
+        let ms = 160.0 + from_x.abs().min(240.0) * 0.6;
+        Self {
+            start: Instant::now(),
+            duration: Duration::from_secs_f32(ms / 1000.0),
+            from_x,
+            from_alpha,
+        }
+    }
+
+    /// (offset, alpha, finished)
+    fn at(&self) -> (f32, f32, bool) {
+        let t = (self.start.elapsed().as_secs_f32() / self.duration.as_secs_f32()).min(1.0);
+        let e = ease_out(t);
+        (
+            self.from_x * (1.0 - e),
+            self.from_alpha + (1.0 - self.from_alpha) * e,
+            t >= 1.0,
+        )
+    }
+}
+
+/// Opacity of a page `dx` pixels away from rest, in an editor `w` wide.
+fn pos_alpha(dx: f32, w: f32) -> f32 {
+    1.0 - 0.35 * (dx.abs() / w.max(1.0)).min(1.0)
+}
 
 impl Editor {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -185,18 +264,22 @@ impl Editor {
             scroll_to_cursor: false,
             is_selecting: false,
             reported_version: 0,
-            slide: None,
+            drag_x: 0.,
+            anim: None,
+            peek: None,
+            width: theme::WINDOW_W,
             line_clipboard: None,
             placeholder: "Start typing…",
         }
     }
 
-    /// Loads another note's text (no history, caret at the end).
+    /// Loads another note's text (no history, caret at the end). With
+    /// `slide_from` the note slides in from that horizontal offset (px).
     pub fn load(
         &mut self,
         text: String,
         read_only: bool,
-        slide_dir: Option<f32>,
+        slide_from: Option<f32>,
         cx: &mut Context<Self>,
     ) {
         let end = text.len();
@@ -207,7 +290,53 @@ impl Editor {
         self.scroll_y = px(0.);
         self.scroll_to_cursor = true;
         self.marked_range = None;
-        self.slide = slide_dir.map(|d| (Instant::now(), d));
+        self.drag_x = 0.;
+        self.peek = None;
+        self.anim = slide_from.map(|x| OffsetAnim::new(x, 0.35));
+        cx.notify();
+    }
+
+    /// Width of one page (the editor), for swipe distances.
+    pub fn page_width(&self) -> f32 {
+        self.width
+    }
+
+    /// Current horizontal drag offset.
+    pub fn drag_x(&self) -> f32 {
+        self.drag_x
+    }
+
+    /// Moves the note with a swipe in progress; `peek` is the text of the
+    /// note coming in from the other side (None: nothing there).
+    pub fn set_drag(&mut self, dx: f32, peek: Option<String>, cx: &mut Context<Self>) {
+        self.drag_x = dx;
+        self.anim = None;
+        self.peek = peek.map(|text| Peek {
+            text,
+            side: if dx < 0. { 1. } else { -1. },
+        });
+        cx.notify();
+    }
+
+    /// Swipe released without switching: the note springs back.
+    pub fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag_x != 0. {
+            self.anim = Some(OffsetAnim::new(self.drag_x, 1.0));
+            self.drag_x = 0.;
+        } else {
+            self.peek = None;
+        }
+        cx.notify();
+    }
+
+    /// After a swipe switched note: this (new) note slides in from `from_x`
+    /// while the previous one, `old_text`, slides out beside it.
+    pub fn swipe_in(&mut self, from_x: f32, old_text: String, cx: &mut Context<Self>) {
+        self.anim = Some(OffsetAnim::new(from_x, 1.0));
+        self.peek = Some(Peek {
+            text: old_text,
+            side: -from_x.signum(),
+        });
         cx.notify();
     }
 
@@ -276,11 +405,22 @@ impl Editor {
         let layout = self.layout.as_ref()?;
         let (pos, lh) = self.caret_position(layout)?;
         let goal = *self.buffer.goal_x.get_or_insert(f32::from(pos.x));
-        let y = if dir < 0 {
+        let mut y = if dir < 0 {
             pos.y - px(1.)
         } else {
             pos.y + lh + px(1.)
         };
+        // headings have a gap above them: step over it, one row at a time
+        if let Some(i) = layout.lines.iter().position(|l| y < l.top + l.height)
+            && y < layout.lines[i].top
+        {
+            y = if dir > 0 || i == 0 {
+                layout.lines[i].top
+            } else {
+                let prev = &layout.lines[i - 1];
+                prev.top + prev.height - px(1.)
+            };
+        }
         if y < px(0.) {
             return Some(0);
         }
@@ -352,10 +492,11 @@ impl Editor {
         if y < first.top {
             return Some(first);
         }
+        // a gap above a line (headings) belongs to that line
         layout
             .lines
             .iter()
-            .find(|l| y >= l.top && y < l.top + l.height)
+            .find(|l| y < l.top + l.height)
             .or(layout.lines.last())
     }
 
@@ -388,13 +529,13 @@ impl Editor {
         let layout = self.layout.as_ref()?;
         let local = p - layout.origin;
         let line = Self::line_at_y(layout, local.y)?;
-        if line.view.raw || local.y < line.top || local.y > line.top + line.height {
+        if local.y < line.top || local.y > line.top + line.height {
             return None;
         }
-        if let Some(at) = line.view.checkbox_at {
-            let x = line.x + line.wrapped.position_for_index(at, line.line_height)?.x;
-            if local.x >= x - px(4.)
-                && local.x <= x + px(20.)
+        if let Some(b) = line.checkbox() {
+            let slop = px(4.);
+            if local.x >= b.left() - slop
+                && local.x <= b.right() + slop
                 && local.y < line.top + line.line_height
             {
                 return Some(Decoration::Checkbox(line.src.start));
@@ -711,13 +852,13 @@ impl Editor {
     }
     fn bold(&mut self, _: &Bold, _: &mut Window, cx: &mut Context<Self>) {
         if self.editable() {
-            self.buffer.toggle_wrap("**");
+            self.buffer.toggle_wrap("*");
             self.changed(cx)
         }
     }
     fn italic(&mut self, _: &Italic, _: &mut Window, cx: &mut Context<Self>) {
         if self.editable() {
-            self.buffer.toggle_wrap("*");
+            self.buffer.toggle_wrap("_");
             self.changed(cx)
         }
     }
@@ -728,10 +869,10 @@ impl Editor {
                 // turn the line into a task
                 let ls = self.buffer.line_start(c);
                 let sel = self.buffer.sel;
-                self.buffer.edit(ls..ls, "- [ ] ", EditKind::Other);
+                self.buffer.edit(ls..ls, "[] ", EditKind::Other);
                 self.buffer.sel = Selection {
-                    anchor: sel.anchor + 6,
-                    head: sel.head + 6,
+                    anchor: sel.anchor + 3,
+                    head: sel.head + 3,
                 };
             }
             self.changed(cx)
@@ -1035,6 +1176,110 @@ fn runs_for(view: &LineView, block: &Block, alpha: f32) -> Vec<TextRun> {
         .collect()
 }
 
+/// Lays out every line of `text` (y from 0). `sel` is the selection when
+/// focused; it decides which Markdown markers show. Returns the lines and
+/// their total height.
+fn lay_out(
+    window: &mut Window,
+    text: &str,
+    sel: Option<Range<usize>>,
+    text_width: Pixels,
+    alpha: f32,
+) -> (Vec<LaidLine>, Pixels) {
+    let raw_lines: Vec<&str> = text.split('\n').collect();
+    let code = code_state(&raw_lines);
+
+    // the selection, relative to each line it touches
+    let mut offsets = Vec::with_capacity(raw_lines.len());
+    let mut at = 0;
+    for l in &raw_lines {
+        offsets.push(at..at + l.len());
+        at += l.len() + 1;
+    }
+    let mut active: Vec<Option<Range<usize>>> = offsets
+        .iter()
+        .map(|r| {
+            sel.as_ref()
+                .filter(|sel| sel.start <= r.end && sel.end >= r.start)
+                .map(|sel| sel.start.max(r.start) - r.start..sel.end.min(r.end) - r.start)
+        })
+        .collect();
+    // a code block being edited shows its fences too
+    let mut i = 0;
+    while i < raw_lines.len() {
+        if code[i] == Some(Block::Fence) {
+            let start = i;
+            let mut end = i + 1;
+            while end < raw_lines.len() && code[end] == Some(Block::Code) {
+                end += 1;
+            }
+            let end = end.min(raw_lines.len() - 1);
+            if (start..=end).any(|k| active[k].is_some()) {
+                for a in active.iter_mut().take(end + 1).skip(start) {
+                    a.get_or_insert(0..0);
+                }
+            }
+            i = end + 1;
+        } else {
+            i += 1;
+        }
+    }
+
+    let mut lines = Vec::with_capacity(raw_lines.len());
+    let mut y = px(0.);
+    for (idx, line) in raw_lines.iter().enumerate() {
+        let view = render_line(line, active[idx].clone(), code[idx].clone());
+        let block = view.block.clone();
+        let font_size = match block {
+            Block::Heading(l) => theme::heading_size(l),
+            Block::Code | Block::Fence => theme::FONT_SIZE - 1.5,
+            _ => theme::FONT_SIZE,
+        };
+        let line_height = px((font_size * theme::LINE_HEIGHT).round());
+        let x = if block == Block::Quote {
+            px(14.)
+        } else {
+            px(0.)
+        };
+        let x = x + if matches!(block, Block::Code | Block::Fence) {
+            px(8.)
+        } else {
+            px(0.)
+        };
+        let runs = runs_for(&view, &block, alpha);
+        let wrapped = window
+            .text_system()
+            .shape_text(
+                view.display.clone().into(),
+                px(font_size),
+                &runs,
+                Some(text_width - x),
+                None,
+            )
+            .ok()
+            .and_then(|mut v| (!v.is_empty()).then(|| v.remove(0)))
+            .unwrap_or_default();
+        let extra_top = match block {
+            Block::Heading(1) if idx > 0 => px(8.),
+            Block::Heading(_) if idx > 0 => px(4.),
+            _ => px(0.),
+        };
+        y += extra_top;
+        let height = wrapped.size(line_height).height.max(line_height);
+        lines.push(LaidLine {
+            src: offsets[idx].clone(),
+            view,
+            wrapped,
+            top: y,
+            height,
+            line_height,
+            x,
+        });
+        y += height;
+    }
+    (lines, y)
+}
+
 impl Element for EditorElement {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -1073,111 +1318,42 @@ impl Element for EditorElement {
         let editor = self.editor.read(cx);
         let text = editor.buffer.text().to_string();
         let sel = editor.buffer.sel.range();
-        let slide = editor.slide;
-
-        let (slide_dx, alpha) = match slide {
-            Some((t0, dir)) => {
-                let t = (t0.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
-                if t < 1.0 {
+        let w = f32::from(bounds.size.width);
+        let (dx, anim_alpha, anim_done) = match editor.anim {
+            Some(a) => {
+                let (x, alpha, done) = a.at();
+                if !done {
                     window.request_animation_frame();
                 }
-                (
-                    px(dir * 36.0 * (1.0 - ease_out(t))),
-                    0.35 + 0.65 * ease_out(t),
-                )
+                (x, alpha, done)
             }
-            None => (px(0.), 1.0),
+            None => (editor.drag_x, 1.0, false),
         };
+        let alpha = anim_alpha * pos_alpha(dx, w);
+        let slide_dx = px(dx);
+        let peek = editor.peek.as_ref().map(|p| (p.text.clone(), p.side));
 
         let text_width = (bounds.size.width - px(theme::PAD_X * 2.0)).max(px(40.));
-        let raw_lines: Vec<&str> = text.split('\n').collect();
-        let code = code_state(&raw_lines);
-
-        // which lines show raw markdown
-        let mut offsets = Vec::with_capacity(raw_lines.len());
-        let mut at = 0;
-        for l in &raw_lines {
-            offsets.push(at..at + l.len());
-            at += l.len() + 1;
-        }
-        let mut raw: Vec<bool> = offsets
-            .iter()
-            .map(|r| focused && sel.start <= r.end && sel.end >= r.start)
-            .collect();
-        // a raw line inside a code block makes its fences raw too
-        let mut i = 0;
-        while i < raw_lines.len() {
-            if code[i] == Some(Block::Fence) {
-                let start = i;
-                let mut end = i + 1;
-                while end < raw_lines.len() && code[end] == Some(Block::Code) {
-                    end += 1;
-                }
-                let end = end.min(raw_lines.len() - 1);
-                if (start..=end).any(|k| raw[k]) {
-                    for r in raw.iter_mut().take(end + 1).skip(start) {
-                        *r = true;
-                    }
-                }
-                i = end + 1;
-            } else {
-                i += 1;
-            }
-        }
-
-        let mut lines = Vec::with_capacity(raw_lines.len());
-        let mut y = px(0.);
-        for (idx, line) in raw_lines.iter().enumerate() {
-            let view = render_line(line, raw[idx], code[idx].clone());
-            let block = view.block.clone();
-            let font_size = match block {
-                Block::Heading(l) => theme::heading_size(l),
-                Block::Code | Block::Fence => theme::FONT_SIZE - 1.5,
-                _ => theme::FONT_SIZE,
-            };
-            let line_height = px((font_size * theme::LINE_HEIGHT).round());
-            let x = if block == Block::Quote {
-                px(14.)
-            } else {
-                px(0.)
-            };
-            let x = x + if matches!(block, Block::Code | Block::Fence) {
-                px(8.)
-            } else {
-                px(0.)
-            };
-            let runs = runs_for(&view, &block, alpha);
-            let wrapped = window
-                .text_system()
-                .shape_text(
-                    view.display.clone().into(),
-                    px(font_size),
-                    &runs,
-                    Some(text_width - x),
-                    None,
-                )
-                .ok()
-                .and_then(|mut v| (!v.is_empty()).then(|| v.remove(0)))
-                .unwrap_or_default();
-            let extra_top = match block {
-                Block::Heading(1) if idx > 0 => px(8.),
-                Block::Heading(_) if idx > 0 => px(4.),
-                _ => px(0.),
-            };
-            y += extra_top;
-            let height = wrapped.size(line_height).height.max(line_height);
-            lines.push(LaidLine {
-                src: offsets[idx].clone(),
-                view,
-                wrapped,
-                top: y,
-                height,
-                line_height,
-                x,
-            });
-            y += height;
-        }
+        let (lines, y) = lay_out(
+            window,
+            &text,
+            focused.then(|| sel.clone()),
+            text_width,
+            alpha,
+        );
         let content_height = y + px(theme::PAD_TOP + theme::PAD_BOTTOM);
+        let peek = peek.map(|(t, side)| {
+            let x = dx + side * (w + PAGE_GAP);
+            let (lines, _) = lay_out(window, &t, None, text_width, pos_alpha(x, w));
+            PeekLayout {
+                origin: point(
+                    bounds.origin.x + px(theme::PAD_X + x),
+                    bounds.origin.y + px(theme::PAD_TOP),
+                ),
+                lines,
+                empty: t.is_empty(),
+            }
+        });
 
         self.editor.update(cx, |ed, _| {
             let view_h = bounds.size.height;
@@ -1191,6 +1367,7 @@ impl Element for EditorElement {
                 lines,
                 content_height: content_height - px(theme::PAD_TOP + theme::PAD_BOTTOM),
                 text_width,
+                peek,
             };
             if ed.scroll_to_cursor {
                 ed.scroll_to_cursor = false;
@@ -1207,10 +1384,10 @@ impl Element for EditorElement {
             ed.scroll_y = ed.scroll_y.max(px(0.)).min(max_scroll);
             layout.origin.y -= ed.scroll_y;
             ed.layout = Some(layout);
-            if let Some((t0, _)) = ed.slide
-                && t0.elapsed() >= SLIDE
-            {
-                ed.slide = None;
+            ed.width = w;
+            if anim_done {
+                ed.anim = None;
+                ed.peek = None;
             }
         });
     }
@@ -1244,155 +1421,38 @@ impl Element for EditorElement {
         let scroll_y = editor.scroll_y;
         let read_only = editor.read_only;
         let origin = layout.origin;
-        let full_left = bounds.origin.x + px(theme::PAD_X - 8.);
-        let full_width = layout.text_width + px(16.);
 
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
-            for line in layout.lines.iter() {
-                let top = origin.y + line.top;
-                if top > bounds.bottom() || top + line.height < bounds.top() {
-                    continue;
-                }
-                // block backgrounds
-                match line.view.block {
-                    Block::Code | Block::Fence => window.paint_quad(fill(
-                        Bounds::new(point(full_left, top), size(full_width, line.height)),
-                        theme::code_bg(),
-                    )),
-                    Block::Quote => window.paint_quad(
-                        fill(
-                            Bounds::new(
-                                point(origin.x + px(2.), top + px(2.)),
-                                size(px(3.), line.height - px(4.)),
-                            ),
-                            theme::border(),
-                        )
-                        .corner_radii(px(1.5)),
-                    ),
-                    _ => {}
-                }
-
-                // selection
-                if !sel.is_empty() && sel.start <= line.src.end && sel.end >= line.src.start {
-                    let s = sel.start.max(line.src.start) - line.src.start;
-                    let e = sel.end.min(line.src.end) - line.src.start;
-                    let (s, e) = (
-                        line.view.source_to_display(s),
-                        line.view.source_to_display(e),
-                    );
-                    let lh = line.line_height;
-                    if let (Some(p0), Some(p1)) = (
-                        line.wrapped.position_for_index(s, lh),
-                        line.wrapped.position_for_index(e, lh),
-                    ) {
-                        let row0 = (p0.y / lh) as usize;
-                        let row1 = (p1.y / lh) as usize;
-                        let newline_extra = if sel.end > line.src.end {
-                            px(6.)
-                        } else {
-                            px(0.)
-                        };
-                        for row in row0..=row1 {
-                            let x0 = if row == row0 { p0.x } else { px(0.) };
-                            let x1 = if row == row1 {
-                                p1.x + newline_extra
-                            } else {
-                                layout.text_width - line.x
-                            };
-                            if x1 > x0 {
-                                window.paint_quad(
-                                    fill(
-                                        Bounds::new(
-                                            point(origin.x + line.x + x0, top + lh * row as f32),
-                                            size(x1 - x0, lh),
-                                        ),
-                                        theme::selection(),
-                                    )
-                                    .corner_radii(px(2.)),
-                                );
-                            }
-                        }
-                    }
-                }
-
-                // text
-                let _ = line.wrapped.paint(
-                    point(origin.x + line.x, top),
-                    line.line_height,
-                    TextAlign::Left,
-                    None,
+            paint_page(
+                window,
+                cx,
+                &layout.lines,
+                origin,
+                bounds,
+                layout.text_width,
+                Some(&sel),
+            );
+            if let Some(peek) = &layout.peek {
+                paint_page(
                     window,
                     cx,
+                    &peek.lines,
+                    peek.origin,
+                    bounds,
+                    layout.text_width,
+                    None,
                 );
-
-                // bullets & checkboxes on rendered lines
-                if !line.view.raw {
-                    let lh = line.line_height;
-                    if let Some(at) = line.view.bullet_at
-                        && let Some(p) = line.wrapped.position_for_index(at, lh)
-                    {
-                        let d = px(5.);
-                        window.paint_quad(
-                            fill(
-                                Bounds::new(
-                                    point(origin.x + line.x + p.x + px(3.), top + (lh - d) / 2.),
-                                    size(d, d),
-                                ),
-                                theme::muted(),
-                            )
-                            .corner_radii(d / 2.),
-                        );
-                    }
-                    if let Some(at) = line.view.checkbox_at
-                        && let Some(p) = line.wrapped.position_for_index(at, lh)
-                    {
-                        let d = px(13.);
-                        let b = Bounds::new(
-                            point(origin.x + line.x + p.x, top + (lh - d) / 2.),
-                            size(d, d),
-                        );
-                        let checked = matches!(line.view.block, Block::Task(true));
-                        if checked {
-                            window.paint_quad(fill(b, theme::accent()).corner_radii(px(3.5)));
-                            paint_check(window, b);
-                        } else {
-                            window.paint_quad(quad(
-                                b,
-                                px(3.5),
-                                gpui::transparent_black(),
-                                px(1.5),
-                                theme::marker(),
-                                Default::default(),
-                            ));
-                        }
-                    }
+                if peek.empty
+                    && let Some(first) = peek.lines.first()
+                {
+                    paint_placeholder(window, cx, peek.origin, first, placeholder);
                 }
             }
-
             if empty
                 && !read_only
                 && let Some(first) = layout.lines.first()
             {
-                let run = TextRun {
-                    len: placeholder.len(),
-                    font: font(theme::UI_FONT),
-                    color: theme::marker(),
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                let l = window.text_system().shape_line(
-                    placeholder.into(),
-                    px(theme::FONT_SIZE),
-                    &[run],
-                    None,
-                );
-                let _ = l.paint(
-                    point(origin.x, origin.y + first.top),
-                    first.line_height,
-                    window,
-                    cx,
-                );
+                paint_placeholder(window, cx, origin, first, placeholder);
             }
 
             // caret
@@ -1424,9 +1484,12 @@ impl Element for EditorElement {
             let total = layout.content_height + px(theme::PAD_TOP + theme::PAD_BOTTOM);
             let view_h = bounds.size.height;
             if total > view_h + px(1.) {
-                let thumb_h = (view_h * (view_h / total)).max(px(28.));
+                // keep the thumb clear of the rounded window corners
+                let inset = px(theme::WINDOW_RADIUS);
+                let track = view_h - inset * 2.;
+                let thumb_h = (track * (view_h / total)).max(px(28.));
                 let max_scroll = total - view_h;
-                let y = bounds.top() + (view_h - thumb_h) * (scroll_y / max_scroll);
+                let y = bounds.top() + inset + (track - thumb_h) * (scroll_y / max_scroll);
                 window.paint_quad(
                     fill(
                         Bounds::new(point(bounds.right() - px(5.), y), size(px(3.), thumb_h)),
@@ -1440,21 +1503,196 @@ impl Element for EditorElement {
     }
 }
 
+/// Paints one page of laid-out lines (block backgrounds, selection, text,
+/// bullets and checkboxes) with content y=0 at `origin`.
+fn paint_page(
+    window: &mut Window,
+    cx: &mut App,
+    lines: &[LaidLine],
+    origin: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    text_width: Pixels,
+    sel: Option<&Range<usize>>,
+) {
+    let full_left = origin.x - px(8.);
+    let full_width = text_width + px(16.);
+    for line in lines {
+        let top = origin.y + line.top;
+        if top > bounds.bottom() || top + line.height < bounds.top() {
+            continue;
+        }
+        // block backgrounds
+        match line.view.block {
+            Block::Code | Block::Fence => window.paint_quad(fill(
+                Bounds::new(point(full_left, top), size(full_width, line.height)),
+                theme::code_bg(),
+            )),
+            Block::Quote => window.paint_quad(
+                fill(
+                    Bounds::new(
+                        point(origin.x + px(2.), top + px(2.)),
+                        size(px(3.), line.height - px(4.)),
+                    ),
+                    theme::border(),
+                )
+                .corner_radii(px(1.5)),
+            ),
+            // drawn only while its dashes are hidden
+            Block::Rule if line.view.display.is_empty() => window.paint_quad(fill(
+                Bounds::new(
+                    point(origin.x, top + (line.line_height / 2.).round()),
+                    size(text_width, px(1.)),
+                ),
+                theme::border(),
+            )),
+            _ => {}
+        }
+
+        // selection
+        if let Some(sel) = sel
+            && !sel.is_empty()
+            && sel.start <= line.src.end
+            && sel.end >= line.src.start
+        {
+            let s = sel.start.max(line.src.start) - line.src.start;
+            let e = sel.end.min(line.src.end) - line.src.start;
+            let (s, e) = (
+                line.view.source_to_display(s),
+                line.view.source_to_display(e),
+            );
+            let lh = line.line_height;
+            if let (Some(p0), Some(p1)) = (
+                line.wrapped.position_for_index(s, lh),
+                line.wrapped.position_for_index(e, lh),
+            ) {
+                let row0 = (p0.y / lh) as usize;
+                let row1 = (p1.y / lh) as usize;
+                let newline_extra = if sel.end > line.src.end {
+                    px(6.)
+                } else {
+                    px(0.)
+                };
+                for row in row0..=row1 {
+                    let x0 = if row == row0 { p0.x } else { px(0.) };
+                    let x1 = if row == row1 {
+                        p1.x + newline_extra
+                    } else {
+                        text_width - line.x
+                    };
+                    if x1 > x0 {
+                        window.paint_quad(
+                            fill(
+                                Bounds::new(
+                                    point(origin.x + line.x + x0, top + lh * row as f32),
+                                    size(x1 - x0, lh),
+                                ),
+                                theme::selection(),
+                            )
+                            .corner_radii(px(2.)),
+                        );
+                    }
+                }
+            }
+        }
+
+        // text
+        let _ = line.wrapped.paint(
+            point(origin.x + line.x, top),
+            line.line_height,
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
+
+        // bullets & checkboxes whose syntax is hidden
+        {
+            let lh = line.line_height;
+            if let Some(at) = line.view.bullet_at
+                && let Some(p) = line.wrapped.position_for_index(at, lh)
+            {
+                let d = px(5.);
+                window.paint_quad(
+                    fill(
+                        Bounds::new(
+                            point(origin.x + line.x + p.x + px(3.), top + (lh - d) / 2.),
+                            size(d, d),
+                        ),
+                        theme::muted(),
+                    )
+                    .corner_radii(d / 2.),
+                );
+            }
+            if let Some(b) = line.checkbox() {
+                let b = Bounds::new(origin + b.origin, b.size);
+                let checked = matches!(line.view.block, Block::Task(true));
+                if checked {
+                    window.paint_quad(fill(b, theme::accent()).corner_radii(px(4.)));
+                    paint_check(window, b);
+                } else {
+                    window.paint_quad(quad(
+                        b,
+                        px(4.),
+                        gpui::transparent_black(),
+                        px(1.5),
+                        theme::marker(),
+                        Default::default(),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+/// The muted placeholder shown on an empty note.
+fn paint_placeholder(
+    window: &mut Window,
+    cx: &mut App,
+    origin: Point<Pixels>,
+    first: &LaidLine,
+    placeholder: &'static str,
+) {
+    let run = TextRun {
+        len: placeholder.len(),
+        font: font(theme::UI_FONT),
+        color: theme::marker(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let l = window
+        .text_system()
+        .shape_line(placeholder.into(), px(theme::FONT_SIZE), &[run], None);
+    let _ = l.paint(
+        point(origin.x, origin.y + first.top),
+        first.line_height,
+        window,
+        cx,
+    );
+}
+
+/// A white stroked tick inside a checked checkbox.
 fn paint_check(window: &mut Window, b: Bounds<Pixels>) {
     let o = b.origin;
     let s = f32::from(b.size.width);
+    let w = px(s * 0.125);
     let p = |x: f32, y: f32| point(o.x + px(x * s), o.y + px(y * s));
-    // a thick check mark as a polygon
-    let mut path = gpui::Path::new(p(0.22, 0.52));
-    for (x, y) in [
-        (0.42, 0.72),
-        (0.80, 0.30),
-        (0.88, 0.40),
-        (0.42, 0.86),
-        (0.14, 0.60),
-    ] {
-        path.line_to(p(x, y));
+    let pts = [p(0.27, 0.52), p(0.43, 0.68), p(0.74, 0.35)];
+    let mut path = gpui::PathBuilder::stroke(w);
+    path.move_to(pts[0]);
+    path.line_to(pts[1]);
+    path.line_to(pts[2]);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, gpui::white());
     }
-    path.line_to(p(0.22, 0.52));
-    window.paint_path(path, gpui::white());
+    // round the ends and the corner, like a line icon
+    for c in pts {
+        window.paint_quad(
+            fill(
+                Bounds::new(c - point(w / 2., w / 2.), size(w, w)),
+                gpui::white(),
+            )
+            .corner_radii(w / 2.),
+        );
+    }
 }

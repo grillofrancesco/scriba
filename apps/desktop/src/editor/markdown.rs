@@ -1,8 +1,9 @@
 //! Live Markdown: turns one source line into what is displayed.
 //!
-//! Lines touched by the caret/selection are shown *raw* (markers visible but
-//! dimmed); every other line hides its syntax. Each view keeps a mapping from
-//! display offsets back to source offsets for hit-testing.
+//! Formatting applies as soon as a span is closed. Its syntax markers stay
+//! visible (dimmed) only while the caret/selection touches that span; otherwise
+//! they are hidden. Each view keeps a mapping from display offsets back to
+//! source offsets for hit-testing.
 
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ pub struct Style {
     pub strike: bool,
     pub code: bool,
     pub link: bool,
-    /// Markdown syntax shown on raw lines.
+    /// Markdown syntax shown next to the caret.
     pub marker: bool,
     pub muted: bool,
 }
@@ -28,8 +29,11 @@ pub enum Block {
     /// A line inside a fenced code block.
     Code,
     Bullet,
+    /// A `[] ` / `[x] ` line.
     Task(bool),
     Ordered,
+    /// A `---` line, drawn as a thin horizontal rule.
+    Rule,
 }
 
 #[derive(Clone, Debug)]
@@ -42,13 +46,15 @@ struct Seg {
 #[derive(Clone, Debug)]
 pub struct LineView {
     pub block: Block,
+    /// Whole line shown literally (fences being edited).
     pub raw: bool,
     pub display: String,
     /// Styled spans over `display`, covering it completely and in order.
     pub spans: Vec<(Range<usize>, Style)>,
     /// Links over `display` with their URL.
     pub links: Vec<(Range<usize>, String)>,
-    /// Display offset where a checkbox glyph should be painted.
+    /// Display offset where a checkbox glyph should be painted (the start of
+    /// [`TASK_PAD`]).
     pub checkbox_at: Option<usize>,
     /// Display offset of the bullet glyph.
     pub bullet_at: Option<usize>,
@@ -101,7 +107,8 @@ impl LineView {
 }
 
 struct Builder {
-    raw: bool,
+    /// Selection relative to the line, when it touches the line.
+    active: Option<Range<usize>>,
     src: String,
     display: String,
     spans: Vec<(Range<usize>, Style)>,
@@ -110,6 +117,20 @@ struct Builder {
 }
 
 impl Builder {
+    /// Does the selection touch `r` (both ends included)?
+    fn near(&self, r: Range<usize>) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.start <= r.end && a.end >= r.start)
+    }
+
+    /// Is the selection inside a line prefix `r` (its end excluded)?
+    fn in_prefix(&self, r: Range<usize>) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.start < r.end && a.end >= r.start)
+    }
+
     fn push_span(&mut self, len: usize, style: Style) {
         if len == 0 {
             return;
@@ -141,12 +162,12 @@ impl Builder {
         self.push_span(text.len(), style);
     }
 
-    /// Markdown syntax: dimmed on raw lines, hidden otherwise.
-    fn marker(&mut self, src: Range<usize>, style: Style) {
+    /// Markdown syntax: dimmed when `show`, hidden otherwise.
+    fn marker(&mut self, src: Range<usize>, style: Style, show: bool) {
         if src.is_empty() {
             return;
         }
-        if self.raw {
+        if show {
             self.literal(
                 src,
                 Style {
@@ -164,9 +185,9 @@ impl Builder {
         }
     }
 
-    /// Syntax replaced by another glyph on rendered lines.
-    fn replace(&mut self, src: Range<usize>, with: &str, style: Style) {
-        if self.raw {
+    /// Syntax replaced by another glyph unless `show`.
+    fn replace(&mut self, src: Range<usize>, with: &str, style: Style, show: bool) {
+        if show {
             return self.literal(
                 src,
                 Style {
@@ -184,6 +205,26 @@ impl Builder {
         });
         self.push_span(with.len(), style);
     }
+}
+
+/// Room left for a painted checkbox: wider than box + gap, the box is placed
+/// relative to where the text starts.
+pub const TASK_PAD: &str = "\u{2003}\u{2002}\u{2009}";
+
+/// A task marker at the start of `rest` (the line after its indentation):
+/// `[] ` or `[x] ` (`[X] `), or the bare marker on an otherwise empty line.
+/// Returns (marker length, checked).
+pub fn task_marker(rest: &str) -> Option<(usize, bool)> {
+    ["[] ", "[x] ", "[X] "].iter().find_map(|t| {
+        let checked = t.len() == 4;
+        if rest.starts_with(t) {
+            Some((t.len(), checked))
+        } else if rest == t.trim_end() {
+            Some((rest.len(), checked))
+        } else {
+            None
+        }
+    })
 }
 
 fn indent_of(line: &str) -> usize {
@@ -207,10 +248,12 @@ pub fn code_state(lines: &[&str]) -> Vec<Option<Block>> {
     out
 }
 
-/// Builds the view of one line. `code` comes from [`code_state`].
-pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
+/// Builds the view of one line. `active` is the selection relative to the
+/// line (if it touches it); `code` comes from [`code_state`].
+pub fn render_line(line: &str, active: Option<Range<usize>>, code: Option<Block>) -> LineView {
+    let raw = matches!(code, Some(Block::Fence)) && active.is_some();
     let mut b = Builder {
-        raw,
+        active,
         src: line.to_string(),
         display: String::new(),
         spans: Vec::new(),
@@ -239,7 +282,7 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
             } else {
                 // show only the language tag, muted
                 let lang_start = line.find("```").map(|i| i + 3).unwrap_or(line.len());
-                b.marker(0..lang_start, code_style);
+                b.marker(0..lang_start, code_style, false);
                 b.literal(
                     lang_start..line.len(),
                     Style {
@@ -258,13 +301,20 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
         None => {
             let rest = &line[ind..];
             let hashes = rest.chars().take_while(|&c| c == '#').count();
-            if ind == 0 && (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
+            if is_rule(line) {
+                // the dashes show (dimmed) only while the caret is on the line
+                let show = b.active.is_some();
+                b.marker(0..line.len(), Style::default(), show);
+                Block::Rule
+            } else if ind == 0 && (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
+                let show = b.in_prefix(0..hashes + 1);
                 b.marker(
                     0..hashes + 1,
                     Style {
                         bold: true,
                         ..Default::default()
                     },
+                    show,
                 );
                 inline(
                     &mut b,
@@ -277,7 +327,8 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
                 Block::Heading(hashes as u8)
             } else if rest.starts_with('>') {
                 let mlen = if rest[1..].starts_with(' ') { 2 } else { 1 };
-                b.marker(0..ind + mlen, Style::default());
+                let show = b.in_prefix(0..ind + mlen);
+                b.marker(0..ind + mlen, Style::default(), show);
                 inline(
                     &mut b,
                     ind + mlen..line.len(),
@@ -287,35 +338,34 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
                     },
                 );
                 Block::Quote
-            } else if let Some(bullet) = ["- ", "* ", "+ "].iter().find(|p| rest.starts_with(**p)) {
-                let after = &rest[bullet.len()..];
-                let task = ["[ ] ", "[x] ", "[X] "]
-                    .iter()
-                    .find(|t| after.starts_with(**t) || after == t.trim_end());
+            } else if let Some((mlen, checked)) = task_marker(rest) {
                 b.literal(0..ind, Style::default());
-                if let Some(t) = task {
-                    let checked = t.as_bytes()[1] != b' ';
-                    let mlen = bullet.len() + t.len().min(after.len());
+                let show = b.in_prefix(0..ind + mlen);
+                if !show {
                     checkbox_at = Some(b.display.len());
-                    // en spaces leave room for the painted checkbox
-                    b.replace(ind..ind + mlen, "\u{2002}\u{2002}", Style::default());
-                    let s = Style {
-                        strike: checked,
-                        muted: checked,
-                        ..Default::default()
-                    };
-                    inline(&mut b, ind + mlen..line.len(), s);
-                    Block::Task(checked)
-                } else {
-                    bullet_at = Some(b.display.len());
-                    b.replace(
-                        ind..ind + bullet.len(),
-                        "\u{2002}\u{2002}",
-                        Style::default(),
-                    );
-                    inline(&mut b, ind + bullet.len()..line.len(), Style::default());
-                    Block::Bullet
                 }
+                b.replace(ind..ind + mlen, TASK_PAD, Style::default(), show);
+                let s = Style {
+                    strike: checked,
+                    muted: checked,
+                    ..Default::default()
+                };
+                inline(&mut b, ind + mlen..line.len(), s);
+                Block::Task(checked)
+            } else if let Some(bullet) = ["- ", "* ", "+ "].iter().find(|p| rest.starts_with(**p)) {
+                b.literal(0..ind, Style::default());
+                let show = b.in_prefix(0..ind + bullet.len());
+                if !show {
+                    bullet_at = Some(b.display.len());
+                }
+                b.replace(
+                    ind..ind + bullet.len(),
+                    "\u{2002}\u{2002}",
+                    Style::default(),
+                    show,
+                );
+                inline(&mut b, ind + bullet.len()..line.len(), Style::default());
+                Block::Bullet
             } else if let Some(n) = ordered_marker(rest) {
                 b.literal(0..ind, Style::default());
                 b.literal(
@@ -344,6 +394,12 @@ pub fn render_line(line: &str, raw: bool, code: Option<Block>) -> LineView {
         bullet_at,
         segs: b.segs,
     }
+}
+
+/// `---` (three or more dashes, surrounding blanks allowed).
+fn is_rule(line: &str) -> bool {
+    let t = line.trim_matches([' ', '\t']);
+    t.len() >= 3 && t.bytes().all(|c| c == b'-')
 }
 
 fn ordered_marker(rest: &str) -> Option<usize> {
@@ -420,20 +476,22 @@ fn match_at(s: &str, i: usize) -> Option<Match> {
         return (mid > i + 1 && !url.is_empty() && !url.contains(' '))
             .then_some(Match::Link { mid, end });
     }
-    const DELIMS: [(&str, fn(Style) -> Style); 5] = [
-        ("**", bold),
-        ("__", bold),
-        ("~~", strike),
-        ("*", italic),
-        ("_", italic),
-    ];
+    // bold is `*x*`, italic `_x_`; doubled `**` / `__` are plain text
+    const DELIMS: [(&str, fn(Style) -> Style); 3] = [("~~", strike), ("*", bold), ("_", italic)];
     for (delim, style) in DELIMS {
         if !rest.starts_with(delim) {
             continue;
         }
         let open_end = i + delim.len();
-        if s[open_end..].chars().next().is_none_or(char::is_whitespace) {
+        let next = s[open_end..].chars().next();
+        if next.is_none_or(char::is_whitespace) {
             continue;
+        }
+        if delim.len() == 1 {
+            let d = delim.chars().next();
+            if next == d || s[..i].chars().next_back() == d {
+                continue;
+            }
         }
         if delim.starts_with('_') && s[..i].chars().next_back().is_some_and(is_word) {
             continue;
@@ -466,18 +524,23 @@ fn inline(b: &mut Builder, range: Range<usize>, base: Style) {
         match m {
             Match::Code(close) => {
                 let st = Style { code: true, ..base };
-                b.marker(i..i + 1, st);
+                let show = b.near(i..close + 1);
+                b.marker(i..i + 1, st, show);
                 b.literal(i + 1..close, st);
-                b.marker(close..close + 1, st);
+                b.marker(close..close + 1, st, show);
                 i = close + 1;
             }
             Match::Link { mid, end } => {
                 let st = Style { link: true, ..base };
-                b.marker(i..i + 1, st);
+                let show = b.near(i..end + 1);
+                b.marker(i..i + 1, st, show);
                 let d0 = b.display.len();
                 inline(b, i + 1..mid, st);
                 let d1 = b.display.len();
-                b.links.push((d0..d1, s[mid + 2..end].to_string()));
+                // links open on click only while their syntax is hidden
+                if !show {
+                    b.links.push((d0..d1, s[mid + 2..end].to_string()));
+                }
                 b.marker(
                     mid..end + 1,
                     Style {
@@ -485,14 +548,16 @@ fn inline(b: &mut Builder, range: Range<usize>, base: Style) {
                         muted: true,
                         ..base
                     },
+                    show,
                 );
                 i = end + 1;
             }
             Match::Emph { len, close, style } => {
                 let st = style(base);
-                b.marker(i..i + len, st);
+                let show = b.near(i..close + len);
+                b.marker(i..i + len, st, show);
                 inline(b, i + len..close, st);
-                b.marker(close..close + len, st);
+                b.marker(close..close + len, st, show);
                 i = close + len;
             }
         }
@@ -508,13 +573,15 @@ mod tests {
     use super::*;
 
     fn disp(l: &str) -> String {
-        render_line(l, false, None).display
+        render_line(l, None, None).display
     }
 
     #[test]
     fn hides_syntax() {
         assert_eq!(disp("# Title"), "Title");
-        assert_eq!(disp("some **bold** and *it*"), "some bold and it");
+        assert_eq!(disp("some *bold* and _it_"), "some bold and it");
+        assert_eq!(disp("not **bold** or __bold__"), "not **bold** or __bold__");
+        assert_eq!(disp("**x*"), "**x*");
         assert_eq!(disp("a `code` b"), "a code b");
         assert_eq!(disp("see [site](https://x.y) ok"), "see site ok");
         assert_eq!(disp("~~gone~~"), "gone");
@@ -523,39 +590,61 @@ mod tests {
         assert_eq!(disp("> quote"), "quote");
     }
 
+    fn at(l: &str, caret: usize) -> String {
+        render_line(l, Some(caret..caret), None).display
+    }
+
     #[test]
-    fn raw_keeps_everything() {
-        let v = render_line("# **x**", true, None);
-        assert_eq!(v.display, "# **x**");
+    fn markers_show_only_near_caret() {
+        // caret inside / right after a span: its markers show, formatting applies
+        let v = render_line("a *b* c", Some(5..5), None);
+        assert_eq!(v.display, "a *b* c");
         assert!(v.spans.iter().any(|(_, s)| s.marker));
+        assert!(v.spans.iter().any(|(_, s)| s.bold && !s.marker));
+        // caret elsewhere on the line: hidden
+        assert_eq!(at("a *b* c", 7), "a b c");
+        assert_eq!(at("a *b* c *d*", 11), "a b c *d*");
+        // block prefixes show only while the caret is inside them
+        assert_eq!(at("# *x*", 0), "# x");
+        assert_eq!(at("# title", 7), "title");
+        assert_eq!(at("[] t", 4), format!("{TASK_PAD}t"));
+        assert_eq!(at("[] t", 1), "[] t");
+        assert_eq!(render_line("[] t", Some(1..1), None).checkbox_at, None);
     }
 
     #[test]
     fn lists_and_tasks() {
-        let v = render_line("- [x] done", false, None);
+        let v = render_line("[x] done", None, None);
         assert_eq!(v.block, Block::Task(true));
-        assert_eq!(v.display, "\u{2002}\u{2002}done");
+        assert_eq!(v.display, format!("{TASK_PAD}done"));
         assert_eq!(v.checkbox_at, Some(0));
-        let v = render_line("  - item", false, None);
+        assert_eq!(render_line("  []", None, None).block, Block::Task(false));
+        // the old `- [ ]` form is a plain bullet now
+        let v = render_line("- [ ] old", None, None);
         assert_eq!(v.block, Block::Bullet);
-        assert_eq!(render_line("3. x", false, None).block, Block::Ordered);
+        assert_eq!(v.display, "\u{2002}\u{2002}[ ] old");
+        assert_eq!(render_line("[ ] x", None, None).block, Block::Para);
+        assert_eq!(render_line("[x](url)", None, None).block, Block::Para);
+        let v = render_line("  - item", None, None);
+        assert_eq!(v.block, Block::Bullet);
+        assert_eq!(render_line("3. x", None, None).block, Block::Ordered);
     }
 
     #[test]
     fn mapping() {
-        let v = render_line("a **b** c", false, None);
+        let v = render_line("a *b* c", None, None);
         assert_eq!(v.display, "a b c");
         assert_eq!(v.display_to_source(0), 0);
-        assert_eq!(v.display_to_source(2), 4); // 'b'
-        assert_eq!(v.display_to_source(4), 8); // 'c'
-        assert_eq!(v.display_to_source(5), 9);
-        assert_eq!(v.source_to_display(4), 2);
+        assert_eq!(v.display_to_source(2), 3); // 'b'
+        assert_eq!(v.display_to_source(4), 6); // 'c'
+        assert_eq!(v.display_to_source(5), 7);
+        assert_eq!(v.source_to_display(3), 2);
     }
 
     #[test]
     fn spans_cover_display() {
-        for l in ["x **y** `z` [a](b) ~~c~~ _d_", "# h", "- [ ] t", "plain"] {
-            let v = render_line(l, false, None);
+        for l in ["x *y* `z` [a](b) ~~c~~ _d_", "# h", "[] t", "plain"] {
+            let v = render_line(l, None, None);
             let mut at = 0;
             for (r, _) in &v.spans {
                 assert_eq!(r.start, at, "{l}");
@@ -566,14 +655,26 @@ mod tests {
     }
 
     #[test]
+    fn rules() {
+        let v = render_line("---", None, None);
+        assert_eq!(v.block, Block::Rule);
+        assert_eq!(v.display, "");
+        assert_eq!(at("---", 3), "---");
+        assert_eq!(render_line(" ----- ", None, None).block, Block::Rule);
+        assert_eq!(render_line("--", None, None).block, Block::Para);
+        assert_eq!(render_line("--- x", None, None).block, Block::Para);
+        assert_eq!(render_line("- item", None, None).block, Block::Bullet);
+    }
+
+    #[test]
     fn code_blocks() {
-        let lines = ["```rust", "let *x* = 1;", "```", "*y*"];
+        let lines = ["```rust", "let _x_ = 1;", "```", "_y_"];
         let st = code_state(&lines);
         assert_eq!(
-            render_line(lines[1], false, st[1].clone()).display,
-            "let *x* = 1;"
+            render_line(lines[1], None, st[1].clone()).display,
+            "let _x_ = 1;"
         );
-        assert_eq!(render_line(lines[0], false, st[0].clone()).display, "rust");
-        assert_eq!(render_line(lines[3], false, st[3].clone()).display, "y");
+        assert_eq!(render_line(lines[0], None, st[0].clone()).display, "rust");
+        assert_eq!(render_line(lines[3], None, st[3].clone()).display, "y");
     }
 }

@@ -57,8 +57,9 @@ pub fn derive_title(content: &str) -> String {
         .unwrap_or("");
     let line = line.trim_start_matches('#').trim_start();
     let line = line
-        .strip_prefix("- [ ] ")
-        .or_else(|| line.strip_prefix("- [x] "))
+        .strip_prefix("[] ")
+        .or_else(|| line.strip_prefix("[x] "))
+        .or_else(|| line.strip_prefix("[X] "))
         .or_else(|| line.strip_prefix("- "))
         .or_else(|| line.strip_prefix("> "))
         .unwrap_or(line);
@@ -241,7 +242,14 @@ impl Store {
         if prev.as_deref() == Some(url) {
             return Ok(());
         }
-        if prev.is_some() || self.conn.query_row("SELECT COUNT(*) FROM notes WHERE remote = 1", [], |r| r.get::<_, i64>(0))? > 0 {
+        if prev.is_some()
+            || self
+                .conn
+                .query_row("SELECT COUNT(*) FROM notes WHERE remote = 1", [], |r| {
+                    r.get::<_, i64>(0)
+                })?
+                > 0
+        {
             self.conn.execute_batch(
                 "DELETE FROM notes WHERE deleted = 1;
                  UPDATE notes SET remote = 0, dirty = 1, role = 'owner' WHERE role != 'viewer';
@@ -280,7 +288,7 @@ mod tests {
     #[test]
     fn titles() {
         assert_eq!(derive_title("\n\n# Hello **world**\nbody"), "Hello world");
-        assert_eq!(derive_title("- [ ] buy milk"), "buy milk");
+        assert_eq!(derive_title("[] buy milk"), "buy milk");
         assert_eq!(derive_title(""), "");
     }
 
