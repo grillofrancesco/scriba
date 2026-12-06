@@ -4,7 +4,7 @@ Lightweight notes that sync across devices — an antinote-style scratchpad.
 
 | Part | Path | Stack |
 | --- | --- | --- |
-| Desktop app (Linux first) | `apps/desktop` | Rust + [GPUI](https://gpui.rs), SQLite |
+| Desktop app (Linux, Windows) | `apps/desktop` | Rust + [GPUI](https://gpui.rs), SQLite |
 | Website (sync viewer) | `apps/web` | TanStack Start + React |
 | Backend | `convex/` | [Convex](https://convex.dev) + [Better Auth](https://better-auth.com) (Google) |
 | Mobile (later) | `apps/mobile` | Expo / React Native |
@@ -32,3 +32,4 @@ One-time setup (Google OAuth client, Convex env vars, desktop config) is in
 - [docs/setup.md](docs/setup.md) — configuration step by step
 - [docs/architecture.md](docs/architecture.md) — data model, sync, auth flow
 - [docs/desktop.md](docs/desktop.md) — desktop features, shortcuts, platform limitations & roadmap
+- [docs/windows.md](docs/windows.md) — build, test and package the desktop app on Windows

@@ -1,4 +1,5 @@
-//! Configuration: `~/.config/scriba/config.json`, overridable by env vars.
+//! Configuration: `config.json` in the config dir (`~/.config/scriba` on
+//! Linux, `%APPDATA%\scriba` on Windows), overridable by env vars.
 //!
 //! ```json
 //! {
@@ -81,10 +82,9 @@ pub fn config_dir() -> PathBuf {
         .join("scriba")
 }
 
+/// Notes database + session; OS-specific (see `platform::data_dir`).
 pub fn data_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("scriba")
+    crate::platform::data_dir()
 }
 
 pub fn offline_mode() -> bool {

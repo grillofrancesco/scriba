@@ -3,6 +3,7 @@
 use crate::auth::{self, Session};
 use crate::config::{self, Config};
 use crate::editor::{Editor, EditorEvent};
+use crate::platform;
 use crate::store::{Note, Store, derive_title};
 use crate::sync::{self, PushNote, RemoteNote, SyncCmd, SyncEvent, SyncHandle, SyncStatus};
 use crate::theme;
@@ -148,7 +149,7 @@ impl Focusable for Scriba {
 impl Scriba {
     pub fn new(
         rt: tokio::runtime::Handle,
-        ipc: Option<async_channel::Receiver<crate::ipc::Command>>,
+        commands: async_channel::Receiver<crate::ipc::Command>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -209,19 +210,21 @@ impl Scriba {
         this.ensure_note();
         this.load_current(None, cx);
 
-        if let Some(rx) = ipc {
-            this._tasks.push(cx.spawn_in(window, async move |this, cx| {
-                while let Ok(cmd) = rx.recv().await {
-                    let r = this.update_in(cx, |this, window, cx| match cmd {
-                        crate::ipc::Command::Toggle | crate::ipc::Command::Quit => this.reduce(cx),
-                        crate::ipc::Command::Show => window.activate_window(),
-                    });
-                    if r.is_err() {
-                        break;
+        this._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            while let Ok(cmd) = commands.recv().await {
+                let r = this.update_in(cx, |this, window, cx| match cmd {
+                    crate::ipc::Command::Toggle => {
+                        this.flush_save(cx);
+                        platform::toggle(window, cx);
                     }
+                    crate::ipc::Command::Show => window.activate_window(),
+                    crate::ipc::Command::Quit => this.quit(cx),
+                });
+                if r.is_err() {
+                    break;
                 }
-            }));
-        }
+            }
+        }));
 
         if !offline && this.cfg.sync_configured() {
             this.start_sync(cx);
@@ -467,7 +470,13 @@ impl Scriba {
         window.focus(&self.editor.focus_handle(cx));
     }
 
-    fn reduce(&mut self, cx: &mut Context<Self>) {
+    /// Linux: save and quit. Windows: minimise (see `platform`).
+    fn reduce(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_save(cx);
+        platform::reduce(window, cx);
+    }
+
+    fn quit(&mut self, cx: &mut Context<Self>) {
         self.flush_save(cx);
         cx.quit();
     }
@@ -873,11 +882,11 @@ impl Scriba {
             window.focus(&self.editor.focus_handle(cx));
         }
     }
-    fn reduce_action(&mut self, _: &Reduce, _: &mut Window, cx: &mut Context<Self>) {
-        self.reduce(cx)
+    fn reduce_action(&mut self, _: &Reduce, window: &mut Window, cx: &mut Context<Self>) {
+        self.reduce(window, cx)
     }
     fn quit_action(&mut self, _: &Quit, _: &mut Window, cx: &mut Context<Self>) {
-        self.reduce(cx)
+        self.quit(cx)
     }
 
     // ----- rendering ----------------------------------------------------------
@@ -966,7 +975,6 @@ impl Scriba {
                 this.header_hover = *h;
                 cx.notify();
             }))
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             .child(
                 div()
                     .flex()
@@ -979,6 +987,9 @@ impl Scriba {
                     )))
                     .child(div().size(px(7.)).rounded_full().bg(self.status_color())),
             )
+            // the empty middle drags the window (not the buttons: on Windows
+            // the drag area is a caption, which would swallow their clicks)
+            .child(platform::drag_window(div().id("drag").flex_1().h_full()))
             .child(
                 div()
                     .flex()
@@ -993,8 +1004,8 @@ impl Scriba {
                     .child(
                         icon_btn("reduce")
                             .child(glyph("×", theme::error()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.reduce(cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.reduce(window, cx);
                             })),
                     ),
             )
@@ -1314,18 +1325,15 @@ impl Render for Scriba {
             })
             .when(self.mode == Mode::Login, |d| {
                 // the login screen still needs a drag handle
-                d.child(
+                d.child(platform::drag_window(
                     div()
                         .id("drag")
                         .absolute()
                         .top_0()
                         .left_0()
                         .right_0()
-                        .h(px(theme::HEADER_H))
-                        .on_mouse_down(MouseButton::Left, |_, window, _| {
-                            window.start_window_move()
-                        }),
-                )
+                        .h(px(theme::HEADER_H)),
+                ))
             })
     }
 }

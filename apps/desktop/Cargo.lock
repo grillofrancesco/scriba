@@ -5192,6 +5192,7 @@ dependencies = [
  "async-channel 2.5.0",
  "convex",
  "dirs 7.0.0",
+ "embed-resource",
  "env_logger",
  "futures",
  "gpui",
@@ -5206,6 +5207,7 @@ dependencies = [
  "tracing",
  "unicode-segmentation",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

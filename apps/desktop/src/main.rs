@@ -1,9 +1,13 @@
+// Windows: GUI program, no console window (see platform::attach_console).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod auth;
 mod config;
 mod editor;
 mod fonts;
 mod ipc;
+mod platform;
 mod store;
 mod sync;
 mod theme;
@@ -18,7 +22,10 @@ const HELP: &str = "scriba — lightweight synced notes
 USAGE:
   scriba                      open (or focus) Scriba
   scriba --toggle             open Scriba, or reduce it if it is running
-  scriba --install-shortcut   bind Super+Shift+N to `scriba --toggle` (GNOME)
+  scriba --minimized          start reduced (Windows: start at login)
+  scriba --quit               save and close the running instance
+  scriba --install-shortcut   bind Super+Shift+N to `scriba --toggle` (GNOME;
+                              on Windows Win+Shift+N works without it)
 
 ENV:
   SCRIBA_OFFLINE=1            skip sign-in, local notes only
@@ -28,13 +35,16 @@ ENV:
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        platform::attach_console();
+    }
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print!("{HELP}");
         return;
     }
     if args.iter().any(|a| a == "--install-shortcut") {
-        match ipc::install_gnome_shortcut() {
-            Ok(()) => println!("Super+Shift+N now toggles Scriba."),
+        match platform::install_shortcut() {
+            Ok(msg) => println!("{msg}"),
             Err(e) => {
                 eprintln!("could not install the shortcut: {e:#}");
                 std::process::exit(1);
@@ -42,7 +52,13 @@ fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--quit") {
+        // nothing running is fine too
+        ipc::send(ipc::Command::Quit);
+        return;
+    }
     let toggle = args.iter().any(|a| a == "--toggle");
+    let minimized = args.iter().any(|a| a == "--minimized");
 
     // Single instance: hand the request to the running one.
     if ipc::send(if toggle {
@@ -60,13 +76,13 @@ fn main() {
     // TLS connection, killing the Convex websocket worker.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-    let ipc_rx = match ipc::listen() {
-        Ok(rx) => Some(rx),
-        Err(e) => {
-            log::warn!("single-instance socket unavailable: {e}");
-            None
-        }
-    };
+    // Commands from other launches (`--toggle`, `--quit`) and the global
+    // hotkey (Windows) all arrive on this channel.
+    let (cmd_tx, cmd_rx) = async_channel::unbounded();
+    if let Err(e) = ipc::listen(cmd_tx.clone()) {
+        log::warn!("single-instance channel unavailable: {e}");
+    }
+    platform::register_hotkey(cmd_tx);
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -101,15 +117,23 @@ fn main() {
             ..Default::default()
         };
 
-        let ipc_rx = ipc_rx.clone();
+        let cmd_rx = cmd_rx.clone();
         let rt = rt.clone();
         let window = cx
             .open_window(options, move |window, cx| {
                 window.set_window_title("Scriba");
-                cx.new(|cx| app::Scriba::new(rt, ipc_rx, window, cx))
+                cx.new(|cx| app::Scriba::new(rt, cmd_rx, window, cx))
             })
             .expect("open window");
-        window.update(cx, |_, _, cx| cx.activate(true)).ok();
+        window
+            .update(cx, |_, window, cx| {
+                if minimized {
+                    window.minimize_window();
+                } else {
+                    cx.activate(true);
+                }
+            })
+            .ok();
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit();

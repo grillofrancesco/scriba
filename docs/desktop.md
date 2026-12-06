@@ -13,7 +13,10 @@ apps/desktop/src
 ├── store.rs         SQLite
 ├── sync.rs          Convex engine (tokio)
 ├── auth.rs          loopback sign-in + JWT
-├── ipc.rs           unix socket for --toggle, GNOME shortcut installer
+├── ipc.rs           single instance: --toggle / --quit commands
+├── platform/        everything OS-specific, one file per OS (table in mod.rs)
+│   ├── linux.rs     unix socket, GNOME shortcut installer, reduce = quit
+│   └── windows.rs   named pipe, Win+Shift+N hotkey, reduce = minimise
 ├── config.rs
 ├── fonts.rs         fonts bundled from assets/fonts/ (Inter); add families here
 └── theme.rs         light theme (colors, fonts, sizes)
@@ -30,7 +33,7 @@ apps/desktop/src
   links, bullet / ordered lists, `[]` / `[x]` tasks (click to toggle), quotes,
   fenced code blocks. Tables and images are out of scope.
 - Header appears on hover: overview, sync status + position, new note, reduce.
-  Drag the header to move the window.
+  Drag the empty middle of the header to move the window.
 - Overview: every note as a card; click to open, × to delete, + to create.
 - Notes are ordered by creation; swiping past the last note creates a new
   one; leaving an empty note deletes it.
@@ -39,7 +42,7 @@ apps/desktop/src
 
 | Keys | Action |
 | --- | --- |
-| Super+Shift+N | open / reduce (global, via GNOME custom shortcut) |
+| Super+Shift+N | open / reduce (global; GNOME: custom shortcut, Windows: built in) |
 | Two-finger horizontal swipe, Ctrl+Alt+←/→, Ctrl+PgUp/PgDn | previous / next note |
 | Ctrl+scroll down / up, Ctrl+O, header grid button | overview / back |
 | Esc | close overview |
@@ -55,25 +58,30 @@ apps/desktop/src
 | Tab / Shift+Tab | indent / outdent (lists, selections) |
 | Ctrl+←/→, Ctrl+Backspace/Delete | word movement / deletion |
 | Ctrl+click | open link |
-| Ctrl+Q | quit |
+| Ctrl+Q | quit (also on Windows, where reduce only minimises) |
 
 ## "Reduce"
 
-GPUI on Linux exits when its last window closes, and GNOME doesn't let an app
-raise its own minimised window without an activation token. So *reduce*
-saves and exits, and `scriba --toggle` relaunches it (startup is instant,
-notes live in SQLite; unsynced edits are pushed on next launch). The global
-hotkey is a GNOME custom shortcut running `scriba --toggle`, installed with
-`scriba --install-shortcut`.
+**Linux (GNOME):** GPUI on Linux exits when its last window closes, and GNOME
+doesn't let an app raise its own minimised window without an activation
+token. So *reduce* saves and exits, and `scriba --toggle` relaunches it
+(startup is instant, notes live in SQLite; unsynced edits are pushed on next
+launch). The global hotkey is a GNOME custom shortcut running
+`scriba --toggle`, installed with `scriba --install-shortcut`.
+
+**Windows:** *reduce* minimises to the taskbar and the app keeps running (and
+syncing). The app registers Win+Shift+N itself; the installer can start it
+at login (`scriba --minimized`) so the hotkey is always available. See
+[windows.md](windows.md).
 
 ## Platform limitations & roadmap
 
-| Feature | GNOME (Wayland) — now | Plan for other platforms |
+| Feature | GNOME (Wayland) — now | Windows — now / other platforms |
 | --- | --- | --- |
 | Always on top | ❌ not available to Wayland clients on Mutter | KDE / Sway / Hyprland: `wlr-layer-shell` overlay surface. macOS: `NSPanel` floating level. Windows: `HWND_TOPMOST`. |
-| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey`; Windows `RegisterHotKey` |
+| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | Windows: ✅ `RegisterHotKey` (Win+Shift+N). XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey` |
 | Pinch to overview | ❌ GPUI 0.2 doesn't receive Wayland pinch gestures → Ctrl+scroll / Ctrl+O / button | wire `zwp_pointer_gestures` (or upgrade GPUI when it lands); macOS magnify events |
-| Hide instead of exit | ❌ (see "Reduce") | macOS/Windows can hide the window and keep sync running |
+| Hide instead of exit | ❌ (see "Reduce") | Windows: ✅ minimise, sync keeps running. macOS can hide the window |
 
 ## Later
 
