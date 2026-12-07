@@ -7,7 +7,7 @@
 //! | --- | --- | --- |
 //! | `ipc_send` / `ipc_listen` / `ipc_cleanup` | unix socket in `$XDG_RUNTIME_DIR` | named pipe `\\.\pipe\scriba-<user>` |
 //! | `register_hotkey` | nothing (GNOME custom shortcut runs `scriba --toggle`) | `RegisterHotKey(Win+Shift+N)` while running |
-//! | `install_shortcut` | writes the GNOME custom shortcut with `gsettings` | Start-menu shortcut `--toggle` with key Ctrl+Alt+N |
+//! | `install_shortcut` | writes the GNOME custom shortcut with `gsettings` | nothing to do |
 //! | `reduce` | quit (GNOME can't re-raise a minimised window) | quit (user's choice) |
 //! | `toggle` | quit | quit if in front, else restore and focus |
 //! | `init_window` | nothing | frameless: no 1 px DWM border, own resize edges |

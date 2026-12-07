@@ -32,8 +32,8 @@ file doesn't cover.
 | Area | Windows behaviour | Where |
 | --- | --- | --- |
 | Single instance, `--toggle`, `--quit` | named pipe `\\.\pipe\scriba-<USERNAME>`; a second launch hands its command to the running app and exits | `platform/windows.rs` (`ipc_*`), `ipc.rs` |
-| Global hotkey | **Ctrl+Alt+N**: shortcut key of the Start-menu shortcut (`scriba.exe --toggle`), handled by Explorer, so it works while Scriba isn't running (Windows allows only Ctrl+Alt+key there). While running, the app also registers **Win+Shift+N** (`RegisterHotKey`) | `scriba.nsi`, `platform/windows.rs` (`install_shortcut`, `register_hotkey`) |
-| Reduce (× button, hotkey while in front) | **quits** (saves first), like on Linux; the hotkey or the Start menu starts it again | `platform/windows.rs` (`reduce`, `toggle`) |
+| Global hotkey | **Win+Shift+N**, registered by the app (`RegisterHotKey`), so only **while Scriba runs** (nothing runs at login; open it from the Start menu). In front → quits; behind other windows → comes to the front. (A Ctrl+Alt+N shortcut key on the Start-menu shortcut was tried and dropped: Explorer didn't pick it up.) | `platform/windows.rs` (`register_hotkey`) |
+| Reduce (× button, hotkey while in front) | **quits** (saves first), like on Linux; the Start menu opens it again | `platform/windows.rs` (`reduce`, `toggle`) |
 | Frameless window | the whole window is client area, so Windows 10 draws no 1 px (accent-colour) border around the rounded corners; resize edges re-created in a subclassed window procedure | `platform/windows.rs` (`init_window`) |
 | Quit (Ctrl+Q, `scriba --quit`) | saves and exits | `app.rs` (`quit`) |
 | Moving the window | the empty middle of the header (and the top strip of the login screen) is a caption area: drag to move, Aero Snap works | `platform/windows.rs` (`drag_window`) |
@@ -160,10 +160,9 @@ item, and note anything that fails or looks wrong (screenshots welcome).
 
 **Reduce / hotkey / single instance**
 - [ ] × button → saves and quits.
-- [ ] Ctrl+Alt+N with Scriba closed → it opens **in front and focused**.
-- [ ] Ctrl+Alt+N (or Win+Shift+N) while Scriba is in front → it quits. When
-      another app has focus and Scriba is behind it, the hotkey brings it to
-      the front instead.
+- [ ] Win+Shift+N while Scriba is in front → it quits.
+- [ ] Win+Shift+N while another app has focus and Scriba is behind it (or
+      minimised) → Scriba comes **to the front and focused**.
 - [ ] Launching `scriba.exe` again while it runs → no second window; the
       existing one comes to the front.
 - [ ] `scriba.exe --toggle` from a terminal behaves like the hotkey.
@@ -200,7 +199,6 @@ Installer checklist:
 - [ ] Installs **without** an admin (UAC) prompt, into
       `%LOCALAPPDATA%\Programs\Scriba`.
 - [ ] Start menu has "Scriba"; it launches the app.
-- [ ] The Start-menu shortcut has the shortcut key Ctrl+Alt+N (Properties).
 - [ ] Nothing starts at login.
 - [ ] Installing over a running copy closes it first and succeeds.
 - [ ] Settings → Apps lists Scriba with its icon and version; uninstalling
@@ -231,6 +229,6 @@ user decides.
 | Notes database | `%LOCALAPPDATA%\scriba\notes.sqlite3` |
 | Desktop session | `%LOCALAPPDATA%\scriba\session.json` |
 | Desktop config | `%APPDATA%\scriba\config.json` |
-| Hotkey shortcut | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Scriba.lnk` (key Ctrl+Alt+N; `scriba --install-shortcut` recreates it) |
+| Start-menu shortcut | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Scriba.lnk` |
 
 To start from scratch: quit the app, delete `%LOCALAPPDATA%\scriba\`.

@@ -69,17 +69,17 @@ token. So *reduce* saves and exits, and `scriba --toggle` relaunches it
 launch). The global hotkey is a GNOME custom shortcut running
 `scriba --toggle`, installed with `scriba --install-shortcut`.
 
-**Windows:** same as Linux, *reduce* saves and exits (user's choice). The
-hotkey is Ctrl+Alt+N, the shortcut key of the Start-menu shortcut
-(`scriba --toggle`), so nothing runs at login; while Scriba runs it also
-registers Win+Shift+N. See [windows.md](windows.md).
+**Windows:** same as Linux, *reduce* saves and exits (user's choice).
+Nothing runs at login: Scriba is opened from the Start menu, and while it
+runs it registers Win+Shift+N itself (closes it, or brings it to the front).
+See [windows.md](windows.md).
 
 ## Platform limitations & roadmap
 
 | Feature | GNOME (Wayland) — now | Windows — now / other platforms |
 | --- | --- | --- |
 | Always on top | ❌ not available to Wayland clients on Mutter | KDE / Sway / Hyprland: `wlr-layer-shell` overlay surface. macOS: `NSPanel` floating level. Windows: `HWND_TOPMOST`. |
-| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | Windows: Start-menu shortcut key Ctrl+Alt+N → `scriba --toggle`; `RegisterHotKey` (Win+Shift+N) while running. XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey` |
+| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | Windows: `RegisterHotKey` (Win+Shift+N) while Scriba runs. XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey` |
 | Pinch to overview | ❌ GPUI 0.2 doesn't receive Wayland pinch gestures → Ctrl+scroll / Ctrl+O / button | wire `zwp_pointer_gestures` (or upgrade GPUI when it lands); macOS magnify events |
 | Hide instead of exit | ❌ (see "Reduce") | Windows: exits too (user's choice). macOS can hide the window |
 

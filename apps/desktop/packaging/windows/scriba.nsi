@@ -28,7 +28,6 @@ SetCompressor /SOLID lzma
 !define MUI_UNICON "..\..\assets\icon\scriba.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${APP}"
-!define MUI_FINISHPAGE_TEXT "${APP} has been installed.$\r$\n$\r$\nPress Ctrl+Alt+N to open or close it."
 
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -52,11 +51,8 @@ Section "${APP} (required)" SecApp
   File "..\..\target\release\${EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; --toggle + shortcut key: Ctrl+Alt+N opens Scriba, or closes it when it's
-  ; in front. Explorer handles the key, so nothing runs at login. (Windows
-  ; only allows Ctrl+Alt+key on shortcuts, not Win+key.)
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}" "--toggle" \
-    "$INSTDIR\${EXE}" 0 SW_SHOWNORMAL "ALT|CONTROL|N" "Open or close ${APP} (Ctrl+Alt+N)"
+  ; plain shortcut (no shortcut key): Win+Shift+N works while Scriba runs
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
 
   WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"

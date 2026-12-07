@@ -73,7 +73,7 @@ fn create_pipe(first: bool) -> std::io::Result<File> {
 
 /// Sends one line to a running instance. Returns false if none is running.
 pub fn ipc_send(msg: &[u8]) -> bool {
-    // This process was just started by the user (Start menu, Ctrl+Alt+N), so
+    // This process was just started by the user (e.g. the Start menu), so
     // Windows lets it come to the front; pass that right on to the running
     // instance, which would otherwise only flash in the taskbar.
     unsafe {
@@ -128,10 +128,9 @@ pub fn ipc_cleanup() {}
 
 // ----- global hotkey ----------------------------------------------------------
 
-/// Win+Shift+N → [`Command::Toggle`] while the app runs. When it isn't
-/// running, the Start-menu shortcut's Ctrl+Alt+N (see [`install_shortcut`])
-/// starts it: Windows only allows Ctrl+Alt+key on shortcuts, and the user
-/// doesn't want Scriba running from login.
+/// Win+Shift+N → [`Command::Toggle`], only while Scriba runs (user's
+/// choice: nothing runs at login, so when Scriba is closed it is opened from
+/// the Start menu).
 pub fn register_hotkey(tx: async_channel::Sender<Command>) {
     let spawned = std::thread::Builder::new()
         .name("scriba-hotkey".into())
@@ -162,38 +161,16 @@ pub fn register_hotkey(tx: async_channel::Sender<Command>) {
     }
 }
 
-/// Creates the Start-menu shortcut `Scriba` → `scriba.exe --toggle` with the
-/// shortcut key Ctrl+Alt+N (Explorer handles the key, so it works while
-/// Scriba isn't running). The installer makes the same shortcut; this is for
-/// the portable zip.
+/// The hotkey is registered by the app itself while it runs: nothing to
+/// install.
 pub fn install_shortcut() -> anyhow::Result<String> {
-    let exe = std::env::current_exe()?;
-    let programs = dirs::data_dir()
-        .ok_or_else(|| anyhow::anyhow!("no %APPDATA%"))?
-        .join(r"Microsoft\Windows\Start Menu\Programs");
-    let lnk = programs.join("Scriba.lnk");
-    // WScript.Shell is the simplest way to write a .lnk with a hotkey; paths
-    // go in through the environment, not the script text.
-    let script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:SCRIBA_LNK); \
-                  $s.TargetPath = $env:SCRIBA_EXE; $s.Arguments = '--toggle'; \
-                  $s.IconLocation = $env:SCRIBA_EXE + ',0'; $s.Hotkey = 'CTRL+ALT+N'; \
-                  $s.Description = 'Open or close Scriba (Ctrl+Alt+N)'; $s.Save()";
-    let st = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .env("SCRIBA_LNK", &lnk)
-        .env("SCRIBA_EXE", &exe)
-        .status()?;
-    anyhow::ensure!(st.success(), "powershell exited with {st}");
-    Ok(format!(
-        "Created {}: Ctrl+Alt+N now opens or closes Scriba.",
-        lnk.display()
-    ))
+    Ok("On Windows, Scriba registers Win+Shift+N itself while it runs: nothing to install.".into())
 }
 
 // ----- window -------------------------------------------------------------------
 
-/// Same as Linux (the user's choice): save and quit. Ctrl+Alt+N, the Start
-/// menu or Win+Shift+N start it again.
+/// Same as Linux (the user's choice): save and quit. The Start menu opens it
+/// again.
 pub fn reduce(_window: &mut Window, cx: &mut App) {
     cx.quit();
 }
