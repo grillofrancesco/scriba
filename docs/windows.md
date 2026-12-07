@@ -32,15 +32,16 @@ file doesn't cover.
 | Area | Windows behaviour | Where |
 | --- | --- | --- |
 | Single instance, `--toggle`, `--quit` | named pipe `\\.\pipe\scriba-<USERNAME>`; a second launch hands its command to the running app and exits | `platform/windows.rs` (`ipc_*`), `ipc.rs` |
-| Global hotkey | **Win+Shift+N** registered by the app (`RegisterHotKey`) on its own thread; toggles the window | `platform/windows.rs` (`register_hotkey`) |
-| Reduce (× button, Super/Win+Shift+N) | **minimises** to the taskbar; the app keeps running and syncing | `platform/windows.rs` (`reduce`, `toggle`) |
+| Global hotkey | **Ctrl+Alt+N**: shortcut key of the Start-menu shortcut (`scriba.exe --toggle`), handled by Explorer, so it works while Scriba isn't running (Windows allows only Ctrl+Alt+key there). While running, the app also registers **Win+Shift+N** (`RegisterHotKey`) | `scriba.nsi`, `platform/windows.rs` (`install_shortcut`, `register_hotkey`) |
+| Reduce (× button, hotkey while in front) | **quits** (saves first), like on Linux; the hotkey or the Start menu starts it again | `platform/windows.rs` (`reduce`, `toggle`) |
+| Frameless window | the whole window is client area, so Windows 10 draws no 1 px (accent-colour) border around the rounded corners; resize edges re-created in a subclassed window procedure | `platform/windows.rs` (`init_window`) |
 | Quit (Ctrl+Q, `scriba --quit`) | saves and exits | `app.rs` (`quit`) |
 | Moving the window | the empty middle of the header (and the top strip of the login screen) is a caption area: drag to move, Aero Snap works | `platform/windows.rs` (`drag_window`) |
 | No console window | `#![cfg_attr(windows, windows_subsystem = "windows")]`; when started from a terminal with arguments it attaches to it, so `--help` prints | `main.rs`, `platform::attach_console` |
 | Data folder | `%LOCALAPPDATA%\scriba\` (notes.sqlite3, session.json) | `platform::data_dir` |
 | Config | `%APPDATA%\scriba\config.json` | `config.rs` (unchanged) |
 | Icon | placeholder `assets/icon/scriba.ico` embedded in the exe (resource id 1, also used by GPUI for the window/taskbar) | `build.rs`, `assets/windows/scriba.rc` |
-| Start at login | installer option (off by default): `HKCU\…\Run` → `scriba.exe --minimized` | `packaging/windows/scriba.nsi` |
+| Start at login | **no** (user's choice); the installer removes the `Run` entry older versions made | `packaging/windows/scriba.nsi` |
 | Installer | NSIS, per-user in `%LOCALAPPDATA%\Programs\Scriba`, Start-menu entry, uninstaller in Settings → Apps | `packaging/windows/scriba.nsi` |
 
 Windows-only crates: `windows-sys` (dependency) and `embed-resource` (build
@@ -137,7 +138,9 @@ Run `target\release\scriba.exe` (double-click, or from PowerShell). Tick each
 item, and note anything that fails or looks wrong (screenshots welcome).
 
 **Window**
-- [ ] Opens centered, no console window, rounded corners, no native title bar.
+- [ ] Opens centered, no console window, rounded corners with no dark outline
+      (also with "accent colour on title bars and window borders" on), no
+      native title bar.
 - [ ] Icon (placeholder "S") shows in the taskbar and Alt+Tab.
 - [ ] Hovering the top of the window shows the header; it stays visible
       while the mouse is on its empty middle part.
@@ -156,13 +159,14 @@ item, and note anything that fails or looks wrong (screenshots welcome).
       and Ctrl+Alt+←/→: previous / next note.
 
 **Reduce / hotkey / single instance**
-- [ ] × button → the window minimises to the taskbar (the app keeps running).
-- [ ] Win+Shift+N → the window comes back **in front and focused**.
-- [ ] Win+Shift+N again → minimises. Also when another app has focus and
-      Scriba is behind it: Win+Shift+N brings it to the front.
+- [ ] × button → saves and quits.
+- [ ] Ctrl+Alt+N with Scriba closed → it opens **in front and focused**.
+- [ ] Ctrl+Alt+N (or Win+Shift+N) while Scriba is in front → it quits. When
+      another app has focus and Scriba is behind it, the hotkey brings it to
+      the front instead.
 - [ ] Launching `scriba.exe` again while it runs → no second window; the
       existing one comes to the front.
-- [ ] `scriba.exe --toggle` from a terminal behaves like Win+Shift+N.
+- [ ] `scriba.exe --toggle` from a terminal behaves like the hotkey.
 - [ ] `scriba.exe --quit` closes the running app; with nothing running it
       just exits.
 - [ ] Ctrl+Q quits.
@@ -196,12 +200,11 @@ Installer checklist:
 - [ ] Installs **without** an admin (UAC) prompt, into
       `%LOCALAPPDATA%\Programs\Scriba`.
 - [ ] Start menu has "Scriba"; it launches the app.
-- [ ] With "Start Scriba at login" checked: after sign-out/sign-in, Scriba is
-      running minimised and Win+Shift+N shows it. Re-running the installer
-      with the box unchecked removes autostart.
+- [ ] The Start-menu shortcut has the shortcut key Ctrl+Alt+N (Properties).
+- [ ] Nothing starts at login.
 - [ ] Installing over a running copy closes it first and succeeds.
 - [ ] Settings → Apps lists Scriba with its icon and version; uninstalling
-      removes the program, the Start-menu entry and autostart, and **keeps**
+      removes the program and the Start-menu entry, and **keeps**
       the notes in `%LOCALAPPDATA%\scriba`.
 - [ ] Windows SmartScreen warns that the publisher is unknown (expected: the
       exe isn't signed) → "More info" → "Run anyway" works.
@@ -228,6 +231,6 @@ user decides.
 | Notes database | `%LOCALAPPDATA%\scriba\notes.sqlite3` |
 | Desktop session | `%LOCALAPPDATA%\scriba\session.json` |
 | Desktop config | `%APPDATA%\scriba\config.json` |
-| Autostart | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Scriba` |
+| Hotkey shortcut | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Scriba.lnk` (key Ctrl+Alt+N; `scriba --install-shortcut` recreates it) |
 
 To start from scratch: quit the app, delete `%LOCALAPPDATA%\scriba\`.
