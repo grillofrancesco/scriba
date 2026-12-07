@@ -170,8 +170,15 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
 /// Makes `el` drag the window. GPUI's `start_window_move()` does nothing on
 /// Windows; a caption hit-test area lets Windows move it natively (also
 /// gives Aero Snap and double-click to maximise).
+///
+/// `occlude()` is required: GPUI first dispatches a press on the caption to
+/// the app as a normal mouse down, and only lets Windows start the move if
+/// nobody handled it. Without it the editor under the header takes the
+/// press (starting a text selection) and the window never moves. The header
+/// behind is then no longer "hovered" here, so the caller tracks this
+/// element's hover itself.
 pub fn drag_window<E: InteractiveElement>(el: E) -> E {
-    el.window_control_area(WindowControlArea::Drag)
+    el.occlude().window_control_area(WindowControlArea::Drag)
 }
 
 // ----- paths & process ------------------------------------------------------------
