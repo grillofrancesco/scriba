@@ -231,3 +231,12 @@ user decides.
 | Start-menu shortcut | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Scriba.lnk` |
 
 To start from scratch: quit the app, delete `%LOCALAPPDATA%\scriba\`.
+
+**Agents running inside the Claude desktop app:** it is an MSIX package, so
+files your shell writes under `%APPDATA%` / `%LOCALAPPDATA%` (config.json,
+session, notes, even the installed exe and Start-menu shortcut) are
+redirected to `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\` and are
+invisible to apps the user starts from Start ("Convex isn't configured",
+shortcut missing from Start). Let the user run the installer and write
+`config.json` themselves, or write those files from a `.cmd` opened with
+`explorer.exe file.cmd` (it runs outside the package).
