@@ -26,11 +26,9 @@ SetCompressor /SOLID lzma
 
 !define MUI_ICON "..\..\assets\icon\scriba.ico"
 !define MUI_UNICON "..\..\assets\icon\scriba.ico"
-!define MUI_COMPONENTSPAGE_NODESC
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${APP}"
 
-!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -53,6 +51,7 @@ Section "${APP} (required)" SecApp
   File "..\..\target\release\${EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
+  ; plain shortcut, no shortcut key: Scriba is opened from the Start menu
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
 
   WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"
@@ -64,13 +63,8 @@ Section "${APP} (required)" SecApp
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
 
-  ; re-installing without the option below turns autostart off
+  ; Scriba doesn't start at login; remove the entry older installers made.
   DeleteRegValue HKCU "${RUN_KEY}" "${APP}"
-SectionEnd
-
-; /o = unchecked by default
-Section /o "Start ${APP} at login (keeps Win+Shift+N always available)" SecAutostart
-  WriteRegStr HKCU "${RUN_KEY}" "${APP}" '"$INSTDIR\${EXE}" --minimized'
 SectionEnd
 
 Section "Uninstall"

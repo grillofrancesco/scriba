@@ -121,6 +121,9 @@ pub struct Scriba {
     editor: Entity<Editor>,
     mode: Mode,
     header_hover: bool,
+    /// The header's drag area. Tracked on its own because on Windows it
+    /// occludes the header behind it (see `platform::drag_window`).
+    drag_hover: bool,
     focus: FocusHandle,
     sync: Option<SyncHandle>,
     sync_status: SyncStatus,
@@ -185,6 +188,7 @@ impl Scriba {
             editor,
             mode,
             header_hover: false,
+            drag_hover: false,
             focus: cx.focus_handle(),
             sync: None,
             sync_status: SyncStatus::Disabled,
@@ -470,7 +474,7 @@ impl Scriba {
         window.focus(&self.editor.focus_handle(cx));
     }
 
-    /// Linux: save and quit. Windows: minimise (see `platform`).
+    /// Save, then `platform::reduce` (quits on both Linux and Windows).
     fn reduce(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_save(cx);
         platform::reduce(window, cx);
@@ -930,7 +934,7 @@ impl Scriba {
     }
 
     fn render_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let visible = self.header_hover || self.mode == Mode::Overview;
+        let visible = self.header_hover || self.drag_hover || self.mode == Mode::Overview;
         let icon_btn = |id: &'static str| {
             div()
                 .id(id)
@@ -989,7 +993,14 @@ impl Scriba {
             )
             // the empty middle drags the window (not the buttons: on Windows
             // the drag area is a caption, which would swallow their clicks)
-            .child(platform::drag_window(div().id("drag").flex_1().h_full()))
+            .child(platform::drag_window(
+                div().id("drag").flex_1().h_full().on_hover(cx.listener(
+                    |this, h: &bool, _, cx| {
+                        this.drag_hover = *h;
+                        cx.notify();
+                    },
+                )),
+            ))
             .child(
                 div()
                     .flex()

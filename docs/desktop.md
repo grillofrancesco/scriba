@@ -16,7 +16,7 @@ apps/desktop/src
 ├── ipc.rs           single instance: --toggle / --quit commands
 ├── platform/        everything OS-specific, one file per OS (table in mod.rs)
 │   ├── linux.rs     unix socket, GNOME shortcut installer, reduce = quit
-│   └── windows.rs   named pipe, Win+Shift+N hotkey, reduce = minimise
+│   └── windows.rs   named pipe, hotkeys, frameless window, reduce = quit
 ├── config.rs
 ├── fonts.rs         fonts bundled from assets/fonts/ (Inter); add families here
 └── theme.rs         light theme (colors, fonts, sizes)
@@ -42,7 +42,7 @@ apps/desktop/src
 
 | Keys | Action |
 | --- | --- |
-| Super+Shift+N | open / reduce (global; GNOME: custom shortcut, Windows: built in) |
+| Super+Shift+N | open / reduce (global; GNOME custom shortcut; none on Windows) |
 | Two-finger horizontal swipe, Ctrl+Alt+←/→, Ctrl+PgUp/PgDn | previous / next note |
 | Ctrl+scroll down / up, Ctrl+O, header grid button | overview / back |
 | Esc | close overview |
@@ -58,7 +58,7 @@ apps/desktop/src
 | Tab / Shift+Tab | indent / outdent (lists, selections) |
 | Ctrl+←/→, Ctrl+Backspace/Delete | word movement / deletion |
 | Ctrl+click | open link |
-| Ctrl+Q | quit (also on Windows, where reduce only minimises) |
+| Ctrl+Q | quit |
 
 ## "Reduce"
 
@@ -69,19 +69,18 @@ token. So *reduce* saves and exits, and `scriba --toggle` relaunches it
 launch). The global hotkey is a GNOME custom shortcut running
 `scriba --toggle`, installed with `scriba --install-shortcut`.
 
-**Windows:** *reduce* minimises to the taskbar and the app keeps running (and
-syncing). The app registers Win+Shift+N itself; the installer can start it
-at login (`scriba --minimized`) so the hotkey is always available. See
-[windows.md](windows.md).
+**Windows:** same as Linux, *reduce* saves and exits (user's choice).
+There is no global shortcut and nothing runs at login: Scriba is opened
+from the Start menu. See [windows.md](windows.md).
 
 ## Platform limitations & roadmap
 
 | Feature | GNOME (Wayland) — now | Windows — now / other platforms |
 | --- | --- | --- |
 | Always on top | ❌ not available to Wayland clients on Mutter | KDE / Sway / Hyprland: `wlr-layer-shell` overlay surface. macOS: `NSPanel` floating level. Windows: `HWND_TOPMOST`. |
-| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | Windows: ✅ `RegisterHotKey` (Win+Shift+N). XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey` |
+| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | Windows: none (user's choice; open from the Start menu). XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey` |
 | Pinch to overview | ❌ GPUI 0.2 doesn't receive Wayland pinch gestures → Ctrl+scroll / Ctrl+O / button | wire `zwp_pointer_gestures` (or upgrade GPUI when it lands); macOS magnify events |
-| Hide instead of exit | ❌ (see "Reduce") | Windows: ✅ minimise, sync keeps running. macOS can hide the window |
+| Hide instead of exit | ❌ (see "Reduce") | Windows: exits too (user's choice). macOS can hide the window |
 
 ## Later
 

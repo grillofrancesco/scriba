@@ -117,6 +117,9 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
     reduce(window, cx);
 }
 
+/// Nothing to adjust on the native window.
+pub fn init_window(_window: &mut Window) {}
+
 /// Makes `el` drag the window.
 pub fn drag_window<E: InteractiveElement>(el: E) -> E {
     el.on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())

@@ -28,8 +28,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time",
 unicode-segmentation = "1.13"
 uuid = { version = "1", features = ["v4"] }
 
-# Windows-only: named pipe (single instance), RegisterHotKey, AttachConsole.
+# Windows-only: named pipe (single instance), RegisterHotKey, AttachConsole,
+# frameless window (subclassed window procedure, needs the HWND from GPUI).
 [target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -37,7 +39,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Console",
     "Win32_System_IO",
     "Win32_System_Pipes",
-    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
