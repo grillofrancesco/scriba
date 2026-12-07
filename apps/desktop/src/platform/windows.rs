@@ -2,13 +2,23 @@
 
 use crate::ipc::Command;
 use gpui::{App, InteractiveElement, Window, WindowControlArea};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
-    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, INVALID_HANDLE_VALUE,
+    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GetLastError, HWND, INVALID_HANDLE_VALUE, LPARAM,
+    LRESULT, RECT, WPARAM,
+};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, GetWindowRect, HTBOTTOM,
+    HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic,
+    IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowLongPtrW, SetWindowPos, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WNDPROC,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
@@ -63,6 +73,12 @@ fn create_pipe(first: bool) -> std::io::Result<File> {
 
 /// Sends one line to a running instance. Returns false if none is running.
 pub fn ipc_send(msg: &[u8]) -> bool {
+    // This process was just started by the user (Start menu, Ctrl+Alt+N), so
+    // Windows lets it come to the front; pass that right on to the running
+    // instance, which would otherwise only flash in the taskbar.
+    unsafe {
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
     for _ in 0..10 {
         match OpenOptions::new().write(true).open(pipe_name()) {
             Ok(mut f) => return f.write_all(msg).is_ok(),
@@ -112,8 +128,10 @@ pub fn ipc_cleanup() {}
 
 // ----- global hotkey ----------------------------------------------------------
 
-/// Win+Shift+N → [`Command::Toggle`], for as long as the app runs (reduce
-/// only minimises on Windows, so it always runs).
+/// Win+Shift+N → [`Command::Toggle`] while the app runs. When it isn't
+/// running, the Start-menu shortcut's Ctrl+Alt+N (see [`install_shortcut`])
+/// starts it: Windows only allows Ctrl+Alt+key on shortcuts, and the user
+/// doesn't want Scriba running from login.
 pub fn register_hotkey(tx: async_channel::Sender<Command>) {
     let spawned = std::thread::Builder::new()
         .name("scriba-hotkey".into())
@@ -144,27 +162,176 @@ pub fn register_hotkey(tx: async_channel::Sender<Command>) {
     }
 }
 
-/// The hotkey is registered by the app itself: nothing to install.
+/// Creates the Start-menu shortcut `Scriba` → `scriba.exe --toggle` with the
+/// shortcut key Ctrl+Alt+N (Explorer handles the key, so it works while
+/// Scriba isn't running). The installer makes the same shortcut; this is for
+/// the portable zip.
 pub fn install_shortcut() -> anyhow::Result<String> {
-    Ok("On Windows, Scriba registers Win+Shift+N itself while it runs: nothing to install.".into())
+    let exe = std::env::current_exe()?;
+    let programs = dirs::data_dir()
+        .ok_or_else(|| anyhow::anyhow!("no %APPDATA%"))?
+        .join(r"Microsoft\Windows\Start Menu\Programs");
+    let lnk = programs.join("Scriba.lnk");
+    // WScript.Shell is the simplest way to write a .lnk with a hotkey; paths
+    // go in through the environment, not the script text.
+    let script = "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:SCRIBA_LNK); \
+                  $s.TargetPath = $env:SCRIBA_EXE; $s.Arguments = '--toggle'; \
+                  $s.IconLocation = $env:SCRIBA_EXE + ',0'; $s.Hotkey = 'CTRL+ALT+N'; \
+                  $s.Description = 'Open or close Scriba (Ctrl+Alt+N)'; $s.Save()";
+    let st = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("SCRIBA_LNK", &lnk)
+        .env("SCRIBA_EXE", &exe)
+        .status()?;
+    anyhow::ensure!(st.success(), "powershell exited with {st}");
+    Ok(format!(
+        "Created {}: Ctrl+Alt+N now opens or closes Scriba.",
+        lnk.display()
+    ))
 }
 
 // ----- window -------------------------------------------------------------------
 
-/// Minimise to the taskbar; the app keeps running (and syncing), so the
-/// hotkey can bring it back.
-pub fn reduce(window: &mut Window, _cx: &mut App) {
-    window.minimize_window();
+/// Same as Linux (the user's choice): save and quit. Ctrl+Alt+N, the Start
+/// menu or Win+Shift+N start it again.
+pub fn reduce(_window: &mut Window, cx: &mut App) {
+    cx.quit();
 }
 
-/// Hotkey / `scriba --toggle`: focused → minimise; minimised or behind other
-/// windows → restore and focus.
+/// Hotkey / `scriba --toggle`: in front → quit; minimised or behind other
+/// windows → restore and focus. A minimised window can still be the
+/// "active" one (e.g. when the Start menu had focus), hence the IsIconic.
 pub fn toggle(window: &mut Window, cx: &mut App) {
-    if window.is_window_active() {
+    let minimised = match hwnd_of(window) {
+        Some(h) => unsafe { IsIconic(h) != 0 },
+        None => false,
+    };
+    if window.is_window_active() && !minimised {
         reduce(window, cx);
     } else {
         window.activate_window();
     }
+}
+
+fn hwnd_of(window: &Window) -> Option<HWND> {
+    // the trait method: gpui's own `window_handle()` returns its window id
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as HWND),
+        _ => None,
+    }
+}
+
+// ----- frameless window -------------------------------------------------------
+
+/// GPUI's original window procedure, which the subclass forwards to.
+static GPUI_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+
+/// Removes the 1 px border Windows 10 draws around the window (in the
+/// accent colour, black for many users), which made the rounded corners look
+/// square. GPUI keeps an invisible resize frame on the left, right and
+/// bottom, and DWM outlines it. Here the whole window becomes client area
+/// (nothing for DWM to outline; GPUI already paints the rounded corners with
+/// a transparent background), and the resize edges are re-created inside it.
+/// Maximised windows are left to GPUI.
+pub fn init_window(window: &mut Window) {
+    let Some(hwnd) = hwnd_of(window) else {
+        return;
+    };
+    unsafe {
+        let old = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, frameless_wndproc as *const () as isize);
+        if old == 0 {
+            log::warn!("frameless window: {}", std::io::Error::last_os_error());
+            return;
+        }
+        GPUI_WNDPROC.store(old, Ordering::SeqCst);
+        // recompute the client area with the new WM_NCCALCSIZE
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+unsafe extern "system" fn frameless_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    unsafe {
+        let maximised = IsZoomed(hwnd) != 0;
+        match msg {
+            // client area = whole window rect
+            WM_NCCALCSIZE if wparam != 0 && !maximised => return 0,
+            WM_NCHITTEST if !maximised => {
+                if let Some(hit) = resize_edge(hwnd, lparam) {
+                    return hit as LRESULT;
+                }
+            }
+            // GPUI would first hand the press to the app as a mouse down,
+            // and the editor under the edge takes it (no resize): start the
+            // native resize directly.
+            WM_NCLBUTTONDOWN if is_resize_hit(wparam as u32) => {
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            _ => {}
+        }
+        let gpui: WNDPROC = std::mem::transmute(GPUI_WNDPROC.load(Ordering::SeqCst));
+        CallWindowProcW(gpui, hwnd, msg, wparam, lparam)
+    }
+}
+
+fn is_resize_hit(hit: u32) -> bool {
+    matches!(
+        hit,
+        HTLEFT | HTRIGHT | HTTOP | HTBOTTOM | HTTOPLEFT | HTTOPRIGHT | HTBOTTOMLEFT | HTBOTTOMRIGHT
+    )
+}
+
+/// Resize hit-test for a band along the window's edges (wider at the
+/// corners, which are rounded and transparent).
+unsafe fn resize_edge(hwnd: HWND, lparam: LPARAM) -> Option<u32> {
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd, &mut r) } == 0 {
+        return None;
+    }
+    // screen coordinates, signed 16-bit each (multi-monitor can be negative)
+    let x = (lparam & 0xFFFF) as u16 as i16 as i32;
+    let y = ((lparam >> 16) & 0xFFFF) as u16 as i16 as i32;
+    let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
+    let edge = 5 * scale / 96;
+    let corner = 14 * scale / 96;
+
+    let left = x < r.left + edge;
+    let right = x >= r.right - edge;
+    let top = y < r.top + edge;
+    let bottom = y >= r.bottom - edge;
+    let near_left = x < r.left + corner;
+    let near_right = x >= r.right - corner;
+    let near_top = y < r.top + corner;
+    let near_bottom = y >= r.bottom - corner;
+
+    Some(match () {
+        _ if (top && near_left) || (left && near_top) => HTTOPLEFT,
+        _ if (top && near_right) || (right && near_top) => HTTOPRIGHT,
+        _ if (bottom && near_left) || (left && near_bottom) => HTBOTTOMLEFT,
+        _ if (bottom && near_right) || (right && near_bottom) => HTBOTTOMRIGHT,
+        _ if left => HTLEFT,
+        _ if right => HTRIGHT,
+        _ if top => HTTOP,
+        _ if bottom => HTBOTTOM,
+        _ => return None,
+    })
 }
 
 /// Makes `el` drag the window. GPUI's `start_window_move()` does nothing on

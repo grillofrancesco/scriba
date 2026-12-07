@@ -22,10 +22,10 @@ const HELP: &str = "scriba — lightweight synced notes
 USAGE:
   scriba                      open (or focus) Scriba
   scriba --toggle             open Scriba, or reduce it if it is running
-  scriba --minimized          start reduced (Windows: start at login)
+  scriba --minimized          start reduced
   scriba --quit               save and close the running instance
-  scriba --install-shortcut   bind Super+Shift+N to `scriba --toggle` (GNOME;
-                              on Windows Win+Shift+N works without it)
+  scriba --install-shortcut   GNOME: bind Super+Shift+N to `scriba --toggle`;
+                              Windows: Start-menu shortcut with Ctrl+Alt+N
 
 ENV:
   SCRIBA_OFFLINE=1            skip sign-in, local notes only
@@ -127,6 +127,7 @@ fn main() {
             .expect("open window");
         window
             .update(cx, |_, window, cx| {
+                platform::init_window(window);
                 if minimized {
                     window.minimize_window();
                 } else {

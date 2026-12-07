@@ -5198,6 +5198,7 @@ dependencies = [
  "gpui",
  "log",
  "open",
+ "raw-window-handle",
  "reqwest",
  "rusqlite",
  "rustls",

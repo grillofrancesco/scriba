@@ -474,7 +474,7 @@ impl Scriba {
         window.focus(&self.editor.focus_handle(cx));
     }
 
-    /// Linux: save and quit. Windows: minimise (see `platform`).
+    /// Save, then `platform::reduce` (quits on both Linux and Windows).
     fn reduce(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_save(cx);
         platform::reduce(window, cx);
