@@ -26,10 +26,6 @@ use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
     PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
 // ----- single instance ------------------------------------------------------
 
@@ -128,43 +124,15 @@ pub fn ipc_cleanup() {}
 
 // ----- global hotkey ----------------------------------------------------------
 
-/// Win+Shift+N → [`Command::Toggle`], only while Scriba runs (user's
-/// choice: nothing runs at login, so when Scriba is closed it is opened from
-/// the Start menu).
-pub fn register_hotkey(tx: async_channel::Sender<Command>) {
-    let spawned = std::thread::Builder::new()
-        .name("scriba-hotkey".into())
-        .spawn(move || unsafe {
-            // WM_HOTKEY is posted to this thread's queue (no window).
-            if RegisterHotKey(
-                std::ptr::null_mut(),
-                1,
-                MOD_WIN | MOD_SHIFT | MOD_NOREPEAT,
-                u32::from(b'N'),
-            ) == 0
-            {
-                log::warn!(
-                    "Win+Shift+N is used by another program: global hotkey unavailable ({})",
-                    std::io::Error::last_os_error()
-                );
-                return;
-            }
-            let mut msg: MSG = std::mem::zeroed();
-            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-                if msg.message == WM_HOTKEY && tx.send_blocking(Command::Toggle).is_err() {
-                    break;
-                }
-            }
-        });
-    if let Err(e) = spawned {
-        log::warn!("global hotkey thread: {e}");
-    }
-}
+/// None on Windows (user's choice): Scriba is opened from the Start menu and
+/// closed with ×, Ctrl+Q or `scriba --quit`. (A Win+Shift+N hotkey that only
+/// worked while Scriba ran was tried and dropped: it could close the app but
+/// never reopen it.)
+pub fn register_hotkey(_tx: async_channel::Sender<Command>) {}
 
-/// The hotkey is registered by the app itself while it runs: nothing to
-/// install.
+/// No global shortcut on Windows: nothing to install.
 pub fn install_shortcut() -> anyhow::Result<String> {
-    Ok("On Windows, Scriba registers Win+Shift+N itself while it runs: nothing to install.".into())
+    Ok("On Windows Scriba has no global shortcut: open it from the Start menu.".into())
 }
 
 // ----- window -------------------------------------------------------------------
@@ -175,7 +143,7 @@ pub fn reduce(_window: &mut Window, cx: &mut App) {
     cx.quit();
 }
 
-/// Hotkey / `scriba --toggle`: in front → quit; minimised or behind other
+/// `scriba --toggle`: in front → quit; minimised or behind other
 /// windows → restore and focus. A minimised window can still be the
 /// "active" one (e.g. when the Start menu had focus), hence the IsIconic.
 pub fn toggle(window: &mut Window, cx: &mut App) {

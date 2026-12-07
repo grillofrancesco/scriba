@@ -51,7 +51,7 @@ Section "${APP} (required)" SecApp
   File "..\..\target\release\${EXE}"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; plain shortcut (no shortcut key): Win+Shift+N works while Scriba runs
+  ; plain shortcut, no shortcut key: Scriba is opened from the Start menu
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${EXE}"
 
   WriteRegStr HKCU "Software\${APP}" "InstallDir" "$INSTDIR"

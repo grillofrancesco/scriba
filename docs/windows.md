@@ -32,8 +32,8 @@ file doesn't cover.
 | Area | Windows behaviour | Where |
 | --- | --- | --- |
 | Single instance, `--toggle`, `--quit` | named pipe `\\.\pipe\scriba-<USERNAME>`; a second launch hands its command to the running app and exits | `platform/windows.rs` (`ipc_*`), `ipc.rs` |
-| Global hotkey | **Win+Shift+N**, registered by the app (`RegisterHotKey`), so only **while Scriba runs** (nothing runs at login; open it from the Start menu). In front → quits; behind other windows → comes to the front. (A Ctrl+Alt+N shortcut key on the Start-menu shortcut was tried and dropped: Explorer didn't pick it up.) | `platform/windows.rs` (`register_hotkey`) |
-| Reduce (× button, hotkey while in front) | **quits** (saves first), like on Linux; the Start menu opens it again | `platform/windows.rs` (`reduce`, `toggle`) |
+| Global hotkey | **none** (user's choice): Scriba is opened only from the Start menu. Tried and dropped: a Ctrl+Alt+N shortcut key on the Start-menu shortcut (Explorer didn't pick it up) and Win+Shift+N registered while Scriba runs (it could close the app but never reopen it). | `platform/windows.rs` (`register_hotkey` is empty) |
+| Reduce (× button) | **quits** (saves first), like on Linux; the Start menu opens it again | `platform/windows.rs` (`reduce`, `toggle`) |
 | Frameless window | the whole window is client area, so Windows 10 draws no 1 px (accent-colour) border around the rounded corners; resize edges re-created in a subclassed window procedure | `platform/windows.rs` (`init_window`) |
 | Quit (Ctrl+Q, `scriba --quit`) | saves and exits | `app.rs` (`quit`) |
 | Moving the window | the empty middle of the header (and the top strip of the login screen) is a caption area: drag to move, Aero Snap works | `platform/windows.rs` (`drag_window`) |
@@ -160,12 +160,11 @@ item, and note anything that fails or looks wrong (screenshots welcome).
 
 **Reduce / hotkey / single instance**
 - [ ] × button → saves and quits.
-- [ ] Win+Shift+N while Scriba is in front → it quits.
-- [ ] Win+Shift+N while another app has focus and Scriba is behind it (or
-      minimised) → Scriba comes **to the front and focused**.
+- [ ] Win+Shift+N does nothing (no global shortcut on Windows).
 - [ ] Launching `scriba.exe` again while it runs → no second window; the
       existing one comes to the front.
-- [ ] `scriba.exe --toggle` from a terminal behaves like the hotkey.
+- [ ] `scriba.exe --toggle` from a terminal: quits Scriba when it is in
+      front, otherwise brings it to the front.
 - [ ] `scriba.exe --quit` closes the running app; with nothing running it
       just exits.
 - [ ] Ctrl+Q quits.

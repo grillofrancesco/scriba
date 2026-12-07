@@ -25,7 +25,7 @@ USAGE:
   scriba --minimized          start reduced
   scriba --quit               save and close the running instance
   scriba --install-shortcut   bind Super+Shift+N to `scriba --toggle` (GNOME;
-                              on Windows Win+Shift+N works while Scriba runs)
+                              Windows has no global shortcut)
 
 ENV:
   SCRIBA_OFFLINE=1            skip sign-in, local notes only
@@ -76,8 +76,8 @@ fn main() {
     // TLS connection, killing the Convex websocket worker.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-    // Commands from other launches (`--toggle`, `--quit`) and the global
-    // hotkey (Windows) all arrive on this channel.
+    // Commands from other launches (`--toggle`, `--quit`) arrive on this
+    // channel.
     let (cmd_tx, cmd_rx) = async_channel::unbounded();
     if let Err(e) = ipc::listen(cmd_tx.clone()) {
         log::warn!("single-instance channel unavailable: {e}");
