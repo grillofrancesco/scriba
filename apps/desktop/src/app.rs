@@ -775,7 +775,7 @@ impl Scriba {
             self.gesture.acc_zoom += d.y;
             if self.mode == Mode::Editor && self.gesture.acc_zoom < -ZOOM_THRESHOLD {
                 self.gesture.fired = true;
-                self.show_overview(cx);
+                self.show_overview(window, cx);
             } else if self.mode == Mode::Overview && self.gesture.acc_zoom > ZOOM_THRESHOLD {
                 self.gesture.fired = true;
                 let i = self.current;
@@ -836,9 +836,12 @@ impl Scriba {
         }
     }
 
-    fn show_overview(&mut self, cx: &mut Context<Self>) {
+    fn show_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_save(cx);
         self.mode = Mode::Overview;
+        // The editor is no longer rendered, so its focus would be lost and
+        // keys (Esc, Ctrl+O, …) would reach nothing until a click.
+        window.focus(&self.focus);
         cx.notify();
     }
 
@@ -862,7 +865,7 @@ impl Scriba {
     }
     fn toggle_overview(&mut self, _: &ToggleOverview, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
-            Mode::Editor => self.show_overview(cx),
+            Mode::Editor => self.show_overview(window, cx),
             Mode::Overview => {
                 let i = self.current;
                 self.open_index(i, window, cx)

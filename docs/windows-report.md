@@ -86,11 +86,9 @@ warnings ✅
 - ✅ Ctrl+Alt+← / →.
 - ⬜ Dead keys and the Win+. emoji panel: not tested.
 - ⬜ Touchpad swipe and Ctrl+scroll: not tested (no touchpad).
-- ❌ **After the overview opens (button or Ctrl+O), keys such as Esc, Ctrl+O
-  and Ctrl+Alt+arrows do nothing until you click.** `show_overview` doesn't
-  focus the root view. This is shared code, so it also affects Linux.
-  Proposed one-line fix: focus `self.focus` in `show_overview`. Not done:
-  it needs your decision.
+- ✅ Keys work right after the overview opens. Before, Esc and Ctrl+O did
+  nothing until a click, because `show_overview` didn't focus the root view
+  (shared code, Linux too). Fixed on `fix/editor-polish`, with your OK.
 
 **Open / close / single instance**
 
@@ -136,8 +134,6 @@ Artifacts, in `apps\desktop\target\release\`:
   - Nothing starts at login.
   - No global hotkey on Windows.
   - Frameless window.
-- **Open:** the overview keyboard-focus bug above needs a decision on
-  changing shared code.
 - **Open:** the sign-in website runs only on `localhost:3010`, so every PC
   that signs in needs it running locally.
 - `apps/web/src/routeTree.gen.ts` showed a line-ending-only change made by
