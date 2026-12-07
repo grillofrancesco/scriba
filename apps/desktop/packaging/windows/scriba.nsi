@@ -69,7 +69,8 @@ Section "${APP} (required)" SecApp
 SectionEnd
 
 ; /o = unchecked by default
-Section /o "Start ${APP} at login (keeps Win+Shift+N always available)" SecAutostart
+; keep the label short: the components list cuts it off at ~55 characters
+Section /o "Start ${APP} at login (Win+Shift+N always ready)" SecAutostart
   WriteRegStr HKCU "${RUN_KEY}" "${APP}" '"$INSTDIR\${EXE}" --minimized'
 SectionEnd
 
