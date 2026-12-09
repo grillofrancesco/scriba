@@ -31,11 +31,9 @@ file doesn't cover.
 
 | Area | Windows behaviour | Where |
 | --- | --- | --- |
-| Single instance, `--toggle`, `--quit` | named pipe `\\.\pipe\scriba-<USERNAME>`; a second launch hands its command to the running app and exits | `platform/windows.rs` (`ipc_*`), `ipc.rs` |
-| Global hotkey | **none** (user's choice): Scriba is opened only from the Start menu. Tried and dropped: a Ctrl+Alt+N shortcut key on the Start-menu shortcut (Explorer didn't pick it up) and Win+Shift+N registered while Scriba runs (it could close the app but never reopen it). | `platform/windows.rs` (`register_hotkey` is empty) |
-| Reduce (× button) | **quits** (saves first), like on Linux; the Start menu opens it again | `platform/windows.rs` (`reduce`, `toggle`) |
+| Single instance, `--quit` | named pipe `\\.\pipe\scriba-<USERNAME>`; a second launch brings the running window to the front and exits; `--quit` closes it (used by the installer) | `platform/windows.rs` (`ipc_*`), `ipc.rs` |
+| Opening / closing | opened only from the Start menu; closed only with the header's × (saves, then exits). **No shortcuts** (user's choice, all platforms): Win+Shift+N, a Ctrl+Alt+N shortcut key, `--toggle` and Ctrl+Q were tried and removed. | `app.rs` (`quit`) |
 | Frameless window | the whole window is client area, so Windows 10 draws no 1 px (accent-colour) border around the rounded corners; resize edges re-created in a subclassed window procedure | `platform/windows.rs` (`init_window`) |
-| Quit (Ctrl+Q, `scriba --quit`) | saves and exits | `app.rs` (`quit`) |
 | Moving the window | the empty middle of the header (and the top strip of the login screen) is a caption area: drag to move, Aero Snap works | `platform/windows.rs` (`drag_window`) |
 | No console window | `#![cfg_attr(windows, windows_subsystem = "windows")]`; when started from a terminal with arguments it attaches to it, so `--help` prints | `main.rs`, `platform::attach_console` |
 | Data folder | `%LOCALAPPDATA%\scriba\` (notes.sqlite3, session.json) | `platform::data_dir` |
@@ -158,16 +156,13 @@ item, and note anything that fails or looks wrong (screenshots welcome).
 - [ ] Ctrl+O / Ctrl+scroll: overview; touchpad two-finger horizontal swipe
       and Ctrl+Alt+←/→: previous / next note.
 
-**Reduce / hotkey / single instance**
+**Open / close / single instance**
 - [ ] × button → saves and quits.
-- [ ] Win+Shift+N does nothing (no global shortcut on Windows).
+- [ ] Win+Shift+N and Ctrl+Q do nothing (no shortcuts by design).
 - [ ] Launching `scriba.exe` again while it runs → no second window; the
       existing one comes to the front.
-- [ ] `scriba.exe --toggle` from a terminal: quits Scriba when it is in
-      front, otherwise brings it to the front.
 - [ ] `scriba.exe --quit` closes the running app; with nothing running it
       just exits.
-- [ ] Ctrl+Q quits.
 - [ ] `scriba.exe --help` in PowerShell prints the help text.
 - [ ] Notes survive quit + restart; they are in `%LOCALAPPDATA%\scriba\notes.sqlite3`.
 

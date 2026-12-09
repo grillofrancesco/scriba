@@ -1,7 +1,6 @@
 //! Linux / GNOME (Wayland).
 
-use crate::ipc::Command;
-use gpui::{App, InteractiveElement, MouseButton, Window};
+use gpui::{InteractiveElement, MouseButton, Window};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -52,70 +51,7 @@ pub fn ipc_cleanup() {
     let _ = std::fs::remove_file(socket_path());
 }
 
-// ----- global hotkey ----------------------------------------------------------
-
-/// GNOME doesn't let apps grab keys: the hotkey is a custom shortcut running
-/// `scriba --toggle` (see [`install_shortcut`]).
-pub fn register_hotkey(_tx: async_channel::Sender<Command>) {}
-
-/// Registers Super+Shift+N → `scriba --toggle` as a GNOME custom shortcut.
-pub fn install_shortcut() -> anyhow::Result<String> {
-    use std::process::Command as P;
-    let exe = std::env::current_exe()?;
-    let base = "org.gnome.settings-daemon.plugins.media-keys";
-    let path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/scriba/";
-    let out = P::new("gsettings")
-        .args(["get", base, "custom-keybindings"])
-        .output()?;
-    let current = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    let mut list: Vec<String> = current
-        .trim_start_matches("@as ")
-        .trim_matches(['[', ']'])
-        .split(',')
-        .map(|s| s.trim().trim_matches('\'').to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !list.iter().any(|p| p == path) {
-        list.push(path.to_string());
-    }
-    let value = format!(
-        "[{}]",
-        list.iter()
-            .map(|p| format!("'{p}'"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    let schema = format!("{base}.custom-keybinding:{path}");
-    let run = |args: &[&str]| -> anyhow::Result<()> {
-        let st = P::new("gsettings").args(args).status()?;
-        anyhow::ensure!(st.success(), "gsettings {:?} failed", args);
-        Ok(())
-    };
-    run(&["set", base, "custom-keybindings", &value])?;
-    run(&["set", &schema, "name", "Scriba"])?;
-    run(&[
-        "set",
-        &schema,
-        "command",
-        &format!("{} --toggle", exe.display()),
-    ])?;
-    run(&["set", &schema, "binding", "<Super><Shift>n"])?;
-    Ok("Super+Shift+N now toggles Scriba.".into())
-}
-
 // ----- window -------------------------------------------------------------------
-
-/// GPUI on Linux exits when its last window closes, and GNOME doesn't let an
-/// app raise its own minimised window without an activation token: reduce
-/// quits, and `scriba --toggle` relaunches (notes live in SQLite).
-pub fn reduce(_window: &mut Window, cx: &mut App) {
-    cx.quit();
-}
-
-/// `scriba --toggle` while running: the window is open, so reduce it.
-pub fn toggle(window: &mut Window, cx: &mut App) {
-    reduce(window, cx);
-}
 
 /// Nothing to adjust on the native window.
 pub fn init_window(_window: &mut Window) {}

@@ -21,11 +21,7 @@ const HELP: &str = "scriba — lightweight synced notes
 
 USAGE:
   scriba                      open (or focus) Scriba
-  scriba --toggle             open Scriba, or reduce it if it is running
-  scriba --minimized          start reduced
   scriba --quit               save and close the running instance
-  scriba --install-shortcut   bind Super+Shift+N to `scriba --toggle` (GNOME;
-                              Windows has no global shortcut)
 
 ENV:
   SCRIBA_OFFLINE=1            skip sign-in, local notes only
@@ -42,30 +38,13 @@ fn main() {
         print!("{HELP}");
         return;
     }
-    if args.iter().any(|a| a == "--install-shortcut") {
-        match platform::install_shortcut() {
-            Ok(msg) => println!("{msg}"),
-            Err(e) => {
-                eprintln!("could not install the shortcut: {e:#}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
     if args.iter().any(|a| a == "--quit") {
         // nothing running is fine too
         ipc::send(ipc::Command::Quit);
         return;
     }
-    let toggle = args.iter().any(|a| a == "--toggle");
-    let minimized = args.iter().any(|a| a == "--minimized");
-
-    // Single instance: hand the request to the running one.
-    if ipc::send(if toggle {
-        ipc::Command::Toggle
-    } else {
-        ipc::Command::Show
-    }) {
+    // Single instance: bring the running one to the front instead.
+    if ipc::send(ipc::Command::Show) {
         return;
     }
 
@@ -76,13 +55,12 @@ fn main() {
     // TLS connection, killing the Convex websocket worker.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
-    // Commands from other launches (`--toggle`, `--quit`) arrive on this
-    // channel.
+    // Commands from other launches (a plain second launch, `--quit`) arrive
+    // on this channel.
     let (cmd_tx, cmd_rx) = async_channel::unbounded();
-    if let Err(e) = ipc::listen(cmd_tx.clone()) {
+    if let Err(e) = ipc::listen(cmd_tx) {
         log::warn!("single-instance channel unavailable: {e}");
     }
-    platform::register_hotkey(cmd_tx);
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -128,11 +106,7 @@ fn main() {
         window
             .update(cx, |_, window, cx| {
                 platform::init_window(window);
-                if minimized {
-                    window.minimize_window();
-                } else {
-                    cx.activate(true);
-                }
+                cx.activate(true);
             })
             .ok();
         cx.on_window_closed(|cx| {

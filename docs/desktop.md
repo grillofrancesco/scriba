@@ -13,10 +13,10 @@ apps/desktop/src
 ├── store.rs         SQLite
 ├── sync.rs          Convex engine (tokio)
 ├── auth.rs          loopback sign-in + JWT
-├── ipc.rs           single instance: --toggle / --quit commands
+├── ipc.rs           single instance: a second launch focuses, --quit closes
 ├── platform/        everything OS-specific, one file per OS (table in mod.rs)
-│   ├── linux.rs     unix socket, GNOME shortcut installer, reduce = quit
-│   └── windows.rs   named pipe, hotkeys, frameless window, reduce = quit
+│   ├── linux.rs     unix socket
+│   └── windows.rs   named pipe, frameless window
 ├── config.rs
 ├── fonts.rs         fonts bundled from assets/fonts/ (Inter); add families here
 └── theme.rs         light theme (colors, fonts, sizes)
@@ -32,7 +32,7 @@ apps/desktop/src
   `_italic_`, ~~strike~~, `code`,
   links, bullet / ordered lists, `[]` / `[x]` tasks (click to toggle), quotes,
   fenced code blocks. Tables and images are out of scope.
-- Header appears on hover: overview, sync status + position, new note, reduce.
+- Header appears on hover: overview, sync status + position, new note, × (close).
   Drag the empty middle of the header to move the window.
 - Overview: every note as a card; click to open, × to delete, + to create.
 - Notes are ordered by creation; swiping past the last note creates a new
@@ -42,7 +42,6 @@ apps/desktop/src
 
 | Keys | Action |
 | --- | --- |
-| Super+Shift+N | open / reduce (global; GNOME custom shortcut; none on Windows) |
 | Two-finger horizontal swipe, Ctrl+Alt+←/→, Ctrl+PgUp/PgDn | previous / next note |
 | Ctrl+scroll down / up, Ctrl+O, header grid button | overview / back |
 | Esc | close overview |
@@ -58,29 +57,23 @@ apps/desktop/src
 | Tab / Shift+Tab | indent / outdent (lists, selections) |
 | Ctrl+←/→, Ctrl+Backspace/Delete | word movement / deletion |
 | Ctrl+click | open link |
-| Ctrl+Q | quit |
 
-## "Reduce"
+## Opening and closing
 
-**Linux (GNOME):** GPUI on Linux exits when its last window closes, and GNOME
-doesn't let an app raise its own minimised window without an activation
-token. So *reduce* saves and exits, and `scriba --toggle` relaunches it
-(startup is instant, notes live in SQLite; unsynced edits are pushed on next
-launch). The global hotkey is a GNOME custom shortcut running
-`scriba --toggle`, installed with `scriba --install-shortcut`.
-
-**Windows:** same as Linux, *reduce* saves and exits (user's choice).
-There is no global shortcut and nothing runs at login: Scriba is opened
-from the Start menu. See [windows.md](windows.md).
+Scriba has no global shortcut and no keyboard shortcut to quit. Open it
+from the app launcher (GNOME) or the Start menu (Windows); opening it again
+while it runs brings the open window to the front. Close it with the × in
+the header: it saves and exits (startup is instant, notes live in SQLite;
+unsynced edits are pushed on next launch). `scriba --quit` closes a running
+copy from a script (the Windows installer uses it).
 
 ## Platform limitations & roadmap
 
 | Feature | GNOME (Wayland) — now | Windows — now / other platforms |
 | --- | --- | --- |
 | Always on top | ❌ not available to Wayland clients on Mutter | KDE / Sway / Hyprland: `wlr-layer-shell` overlay surface. macOS: `NSPanel` floating level. Windows: `HWND_TOPMOST`. |
-| Global hotkey | ✅ via GNOME custom shortcut → `scriba --toggle` | Windows: none (user's choice; open from the Start menu). XDG GlobalShortcuts portal (KDE, GNOME 48+); macOS `RegisterEventHotKey` |
 | Pinch to overview | ❌ GPUI 0.2 doesn't receive Wayland pinch gestures → Ctrl+scroll / Ctrl+O / button | wire `zwp_pointer_gestures` (or upgrade GPUI when it lands); macOS magnify events |
-| Hide instead of exit | ❌ (see "Reduce") | Windows: exits too (user's choice). macOS can hide the window |
+| Hide instead of exit | ❌ × exits (see "Opening and closing") | Windows: exits too (user's choice). macOS can hide the window |
 
 ## Later
 
