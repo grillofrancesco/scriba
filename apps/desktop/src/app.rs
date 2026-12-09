@@ -8,8 +8,8 @@ use crate::store::{Note, Store, derive_title};
 use crate::sync::{self, PushNote, RemoteNote, SyncCmd, SyncEvent, SyncHandle, SyncStatus};
 use crate::theme;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla,
-    MouseButton, ScrollDelta, ScrollWheelEvent, SharedString, Task, Window, actions, canvas, div,
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight,
+    Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollWheelEvent, SharedString, Task, Window, actions, canvas, div,
     fill, point, prelude::*, px, size,
 };
 use std::collections::HashMap;
@@ -132,6 +132,8 @@ pub struct Scriba {
     login: LoginState,
     gesture: Gesture,
     swipe_release: Option<Task<()>>,
+    /// Window x where a middle-button (wheel click) drag started.
+    middle_drag: Option<f32>,
     pending_save: bool,
     save_task: Option<Task<()>>,
     rt: tokio::runtime::Handle,
@@ -194,6 +196,7 @@ impl Scriba {
             login: LoginState::Idle,
             gesture: Gesture::default(),
             swipe_release: None,
+            middle_drag: None,
             pending_save: false,
             save_task: None,
             rt,
@@ -773,11 +776,23 @@ impl Scriba {
         if self.mode != Mode::Editor || (!self.gesture.swiping && d.x.abs() <= d.y.abs()) {
             return;
         }
+        if self.middle_drag.is_some() {
+            return;
+        }
         // the note follows the fingers with its neighbour beside it; the
         // switch happens on release
+        let acc = self.gesture.acc_x + d.x;
+        self.swipe_to(acc, now, cx);
+        self.swipe_release = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SWIPE_RELEASE).await;
+            let _ = this.update(cx, |this, cx| this.end_swipe(cx));
+        }));
+    }
+
+    /// Drags the note `acc` px sideways (its neighbour peeking in beside it).
+    fn swipe_to(&mut self, acc: f32, now: Instant, cx: &mut Context<Self>) {
         self.gesture.swiping = true;
-        self.gesture.acc_x += d.x;
-        let acc = self.gesture.acc_x;
+        self.gesture.acc_x = acc;
         self.gesture.samples.push((now, acc));
         self.gesture
             .samples
@@ -790,10 +805,38 @@ impl Scriba {
             acc * SWIPE_RUBBER
         };
         self.editor.update(cx, |e, cx| e.set_drag(dx, peek, cx));
-        self.swipe_release = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SWIPE_RELEASE).await;
-            let _ = this.update(cx, |this, cx| this.end_swipe(cx));
-        }));
+    }
+
+    /// Wheel click pressed: the note follows the mouse until release.
+    fn middle_down(&mut self, ev: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.mode != Mode::Editor || self.gesture.swiping {
+            return;
+        }
+        self.gesture = Gesture::default();
+        self.middle_drag = Some(f32::from(ev.position.x));
+        cx.notify();
+    }
+
+    fn middle_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(x0) = self.middle_drag else {
+            return;
+        };
+        if ev.pressed_button != Some(MouseButton::Middle) {
+            // released somewhere we didn't hear about
+            return self.middle_up(cx);
+        }
+        let dx = f32::from(ev.position.x) - x0;
+        if !self.gesture.swiping && dx.abs() < 3. {
+            return;
+        }
+        self.swipe_to(dx, Instant::now(), cx);
+    }
+
+    fn middle_up(&mut self, cx: &mut Context<Self>) {
+        if self.middle_drag.take().is_some() && self.gesture.swiping {
+            self.end_swipe(cx);
+        }
+        cx.notify();
     }
 
     /// Fingers lifted: switch note if dragged far enough, else snap back.
@@ -1004,6 +1047,31 @@ impl Scriba {
                             })),
                     ),
             )
+    }
+
+    /// While a wheel-click drag is in progress, follows the mouse even
+    /// outside the window (element listeners only fire while hovered).
+    fn middle_drag_tracker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity().downgrade();
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                let t = this.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        let _ = t.update(cx, |this, cx| this.middle_move(ev, cx));
+                    }
+                });
+                let t = this.clone();
+                window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && ev.button == MouseButton::Middle {
+                        let _ = t.update(cx, |this, cx| this.middle_up(cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
     }
 
     fn render_overview(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -1311,10 +1379,14 @@ impl Render for Scriba {
             .on_action(cx.listener(Self::close_overview))
             .on_action(cx.listener(Self::delete_note))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_down))
             .child(dots())
             .child(body)
             .when(self.mode != Mode::Login, |d| {
                 d.child(self.render_header(cx))
+            })
+            .when(self.middle_drag.is_some(), |d| {
+                d.child(self.middle_drag_tracker(cx))
             })
             .when(self.mode == Mode::Login, |d| {
                 // the login screen still needs a drag handle
