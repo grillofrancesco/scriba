@@ -28,7 +28,7 @@ One-time setup (Google OAuth client, Convex env vars, desktop config) is in
 
 ## Docs
 
-- [docs/instructions.md](docs/instructions.md) — **run the desktop app and the website**
+- [docs/instructions.md](docs/instructions.md) — **build and run the desktop app**
 - [docs/setup.md](docs/setup.md) — configuration step by step
 - [docs/architecture.md](docs/architecture.md) — data model, sync, auth flow
 - [docs/desktop.md](docs/desktop.md) — desktop features, shortcuts, platform limitations & roadmap

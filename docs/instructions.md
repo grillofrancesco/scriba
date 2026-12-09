@@ -1,92 +1,55 @@
 # Running Scriba
 
-One-time setup is already done (Convex project `scriba`, Google OAuth, env vars,
-`~/.config/scriba/config.json`). See [setup.md](setup.md) if you ever need to redo it.
+All commands run from `apps/desktop`. The app syncs with the Convex prod
+deployment (set in `~/.config/scriba/config.json`, `%APPDATA%\scriba\config.json`
+on Windows): there is no backend to start.
 
-All commands start from the repo root (`~/Documenti/personal-projects/scriba`).
-
-## Run the app (production)
-
-The backend is the Convex **prod** deployment (`ceaseless-guineapig-532`), always
-online: there is no local backend to start.
-
-### Desktop
+## Run
 
 ```bash
-cd apps/desktop
+cargo run --release
+```
+
+Builds (if needed) and starts the app.
+
+## Build
+
+```bash
 cargo build --release
-./target/release/scriba
 ```
 
-Notes sync with Convex directly; nothing else needs to run.
+The first build takes several minutes; later ones only recompile Scriba.
 
-**Signing in** (first launch, or "Session expired"): start the website first
-(below), then click **Sign in with Google** in the app. A browser tab opens, and
-once it says "Scriba is signed in" you can stop the website again.
+## Where the build is and how to run it
 
-### Website — http://localhost:3010
+| OS | Binary | Run |
+| --- | --- | --- |
+| Linux | `target/release/scriba` | `./target/release/scriba` |
+| Windows | `target\release\scriba.exe` | `.\target\release\scriba.exe` or double-click |
+
+Installer and portable zip for Windows: see [windows.md](windows.md).
+
+## Signing in
+
+First launch or "Session expired": from the repo root start the website with
+`bun run web:prod`, click **Sign in with Google** in the app, and once the browser
+tab says you're signed in stop the website again.
+
+## Variants
 
 ```bash
-bun run web:prod
+SCRIBA_OFFLINE=1 cargo run --release   # no sign-in, local notes only
+RUST_LOG=info cargo run --release      # logging (sync, auth)
 ```
 
-Runs locally against prod (reads `.env.prod.local`). Use it to view notes, open
-share links (`/join/<token>`) and sign in the desktop app.
+On Windows (PowerShell): `$env:SCRIBA_OFFLINE=1; cargo run --release`.
 
-### After changing code in `convex/`
+## Freeing disk space
+
+Avoid plain `cargo run` / `cargo build`: they create a separate debug build
+(`target/debug`, several GB).
 
 ```bash
-bunx convex deploy
+cargo clean --profile dev   # delete target/debug only
+cargo clean                 # delete everything (next build starts from scratch)
 ```
-
-## Development (dev deployment)
-
-Use the dev deployment (`agreeable-jay-280`) to try backend changes before
-deploying them. Three terminals:
-
-```bash
-bunx convex dev        # 1. pushes every change in convex/ to dev; leave it open
-bun run web:dev        # 2. website on http://localhost:3010, against dev
-cd apps/desktop        # 3. desktop against dev
-SCRIBA_CONVEX_URL=https://agreeable-jay-280.eu-west-1.convex.cloud cargo run
-```
-
-When the desktop switches deployment it re-uploads its local notes to the new
-one, so dev and prod end up with the notes you had locally at the time.
-
-Useful variants (in `apps/desktop`):
-
-```bash
-SCRIBA_OFFLINE=1 cargo run      # no sign-in, local notes only
-RUST_LOG=info cargo run         # logging (sync, auth)
-cargo test                      # editor / markdown / store unit tests
-```
-
-## Checking sync
-
-1. Type in the desktop app.
-2. The note appears on http://localhost:3010 within ~1 s; the header dot in the
-   desktop app is green when connected, and the website shows a green "live" badge.
-
-## Troubleshooting
-
-| Problem | Fix |
-| --- | --- |
-| Google says "Access blocked" | Google Cloud Console → Google Auth Platform → Audience → add your Gmail as a test user |
-| `redirect_uri_mismatch` | the redirect URI must be exactly `http://localhost:3010/api/auth/callback/google` |
-| Desktop stuck on "Waiting for browser…" | the website isn't running |
-| Desktop says "Session expired" | start the website and sign in again (signing out on the website also signs out the desktop) |
-| Status line shows "Not synced (…)" | the server refused that note (e.g. too large); edit it to retry |
-| Start from scratch locally | quit the app, delete `~/.local/share/scriba/` |
-| `VITE_CONVEX_URL is not set` | check `.env.local` (dev) / `.env.prod.local` (prod) at the repo root contain the `VITE_*` lines |
-
-## Data locations
-
-| What | Where |
-| --- | --- |
-| Notes database | `~/.local/share/scriba/notes.sqlite3` |
-| Desktop session | `~/.local/share/scriba/session.json` |
-| Desktop config | `~/.config/scriba/config.json` (points to prod) |
-| Web/Convex env | `.env.local` (dev), `.env.prod.local` (prod) — repo root, not committed |
-| Convex dashboard (prod) | https://dashboard.convex.dev/d/ceaseless-guineapig-532 |
-| Convex dashboard (dev) | https://dashboard.convex.dev/t/francesco-grillo/scriba-46dcd/agreeable-jay-280 |
