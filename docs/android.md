@@ -1,18 +1,21 @@
 # Android app — plan
 
-Status: **planning**. Nothing is implemented yet.
+Status: steps 1–4 done (auth on `convex.site`, scaffold, sign-in). Running
+and building the app: [mobile.md](mobile.md).
 
 ## Decisions
 
 | Topic | Decision |
 | --- | --- |
-| Where to work | The Fedora machine: the repo, the Convex deployments and the `.env` files are already there. Android SDK + emulator run on Linux (KVM). |
-| Stack | Expo / React Native in `apps/mobile`, part of the bun workspace. Uses a **development build** (not Expo Go) because of the native modules. |
+| Where to work | Code on the Fedora machine; during development the app runs in **Expo Go** on the phone (scan the QR code of `npx expo start`). No Android SDK or emulator on Fedora. |
+| APK build | On the Windows PC (Android Studio's SDK + JDK 17): `expo prebuild` + `gradlew assembleRelease`, signed with the debug key. |
+| Stack | Expo SDK 58 / React Native in `apps/mobile`, with its own npm `node_modules` (not in the bun workspace). Expo Go until a native module (live Markdown) needs a development build. |
 | Distribution | A personal APK, installed by hand on my phone. No Play Store for now. |
-| Test devices | Both the Android emulator and a real phone. |
+| Test devices | The phone (Expo Go, then the APK); the emulator on the Windows PC. |
+| Deployment | Prod by default (`EXPO_PUBLIC_CONVEX_URL` switches to dev). |
 | Backend | Unchanged `convex/` functions and tables (`notes.list`, `notes.upsert`, `users.ensure`). Only the auth config changes (see Sign-in). |
 | Auth host | Better Auth's `baseURL` moves from the website (`localhost:3010`) to `https://<deployment>.convex.site`, for **every** client. No client needs the website to sign in. |
-| Sign-in on Android | Google through Better Auth on `convex.site`: Google Sign-In inside the app (ID token) or a deep link (`scriba://`). To be decided at step 4. |
+| Sign-in on Android | The same Convex sign-in page as the desktop, returning to the app with a one-time token: `scriba://auth` (APK) or `exp://<LAN ip>:8081/--/auth` (Expo Go). |
 | Editor | Live Markdown with `@expensify/react-native-live-markdown`, **after** sign-in and sync work. Until then a plain `TextInput`. |
 | Scope v1 | Notes only: create, edit, delete, sync. |
 

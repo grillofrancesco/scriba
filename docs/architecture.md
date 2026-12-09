@@ -89,6 +89,8 @@ in on the hosted page `/sign-in` there (`convex/signIn.ts`):
    - website: `/sign-in?redirect_to=…` → `<redirect_to>?token=…`; the
      origin must be listed in the `WEB_ORIGINS` env var (also Better Auth's
      `trustedOrigins`), anything else is refused.
+   - Android: `/sign-in?app_redirect=…` → `<app_redirect>?token=…`; only
+     `scriba://…` (APK) or `exp://<private-network ip>…` (Expo Go).
 3. The client trades the token at `/api/auth/one-time-token/verify` for the
    session.
 
@@ -98,6 +100,9 @@ in on the hosted page `/sign-in` there (`convex/signIn.ts`):
   `GET <site>/api/auth/convex/token` with `Authorization: Bearer <session>`
   returns a 15-minute Convex JWT; the convex client re-fetches it on every
   reconnect and every 10 minutes.
+- **Android** (`apps/mobile/src/auth.ts`): opens the page in a Custom Tab,
+  exchanges the token like the desktop, keeps the session in SecureStore.
+  See [mobile.md](mobile.md).
 - **Website**: `/sign-in` redirects to the hosted page; `/auth/callback`
   verifies the token through the `/api/auth/*` proxy, which sets the session
   cookie on the website's own origin, so server rendering sees it.
