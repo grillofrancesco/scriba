@@ -1,13 +1,10 @@
-//! Single instance + toggle. A second launch hands its request to the
-//! running instance and exits; the transport is OS-specific (see
-//! `platform`).
+//! Single instance. A second launch hands its request to the running
+//! instance and exits; the transport is OS-specific (see `platform`).
 
 use crate::platform;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
-    /// Reduce if shown, show if reduced (global hotkey).
-    Toggle,
     /// Bring the window to the front (plain second launch).
     Show,
     /// Save and exit (installer / uninstaller).
@@ -17,7 +14,6 @@ pub enum Command {
 impl Command {
     fn as_str(self) -> &'static str {
         match self {
-            Command::Toggle => "toggle",
             Command::Show => "show",
             Command::Quit => "quit",
         }
@@ -25,7 +21,6 @@ impl Command {
 
     fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "toggle" => Command::Toggle,
             "show" => Command::Show,
             "quit" => Command::Quit,
             _ => return None,

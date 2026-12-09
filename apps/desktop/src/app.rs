@@ -23,9 +23,7 @@ actions!(
         NewNote,
         ToggleOverview,
         CloseOverview,
-        DeleteNote,
-        Reduce,
-        Quit
+        DeleteNote
     ]
 );
 
@@ -40,8 +38,6 @@ pub fn bindings() -> Vec<gpui::KeyBinding> {
         K::new("ctrl-o", ToggleOverview, None),
         K::new("escape", CloseOverview, None),
         K::new("ctrl-shift-backspace", DeleteNote, None),
-        K::new("super-shift-n", Reduce, None),
-        K::new("ctrl-q", Quit, None),
     ]
 }
 
@@ -217,10 +213,6 @@ impl Scriba {
         this._tasks.push(cx.spawn_in(window, async move |this, cx| {
             while let Ok(cmd) = commands.recv().await {
                 let r = this.update_in(cx, |this, window, cx| match cmd {
-                    crate::ipc::Command::Toggle => {
-                        this.flush_save(cx);
-                        platform::toggle(window, cx);
-                    }
                     crate::ipc::Command::Show => window.activate_window(),
                     crate::ipc::Command::Quit => this.quit(cx),
                 });
@@ -474,12 +466,7 @@ impl Scriba {
         window.focus(&self.editor.focus_handle(cx));
     }
 
-    /// Save, then `platform::reduce` (quits on both Linux and Windows).
-    fn reduce(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.flush_save(cx);
-        platform::reduce(window, cx);
-    }
-
+    /// Save and exit: the header's × button (and `scriba --quit`).
     fn quit(&mut self, cx: &mut Context<Self>) {
         self.flush_save(cx);
         cx.quit();
@@ -889,12 +876,6 @@ impl Scriba {
             window.focus(&self.editor.focus_handle(cx));
         }
     }
-    fn reduce_action(&mut self, _: &Reduce, window: &mut Window, cx: &mut Context<Self>) {
-        self.reduce(window, cx)
-    }
-    fn quit_action(&mut self, _: &Quit, _: &mut Window, cx: &mut Context<Self>) {
-        self.quit(cx)
-    }
 
     // ----- rendering ----------------------------------------------------------
 
@@ -1016,10 +997,10 @@ impl Scriba {
                             })),
                     )
                     .child(
-                        icon_btn("reduce")
+                        icon_btn("close")
                             .child(glyph("×", theme::error()))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.reduce(window, cx);
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.quit(cx);
                             })),
                     ),
             )
@@ -1329,8 +1310,6 @@ impl Render for Scriba {
             .on_action(cx.listener(Self::toggle_overview))
             .on_action(cx.listener(Self::close_overview))
             .on_action(cx.listener(Self::delete_note))
-            .on_action(cx.listener(Self::reduce_action))
-            .on_action(cx.listener(Self::quit_action))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(dots())
             .child(body)

@@ -28,7 +28,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time",
 unicode-segmentation = "1.13"
 uuid = { version = "1", features = ["v4"] }
 
-# Windows-only: named pipe (single instance), RegisterHotKey, AttachConsole,
+# Windows-only: named pipe (single instance), AttachConsole,
 # frameless window (subclassed window procedure, needs the HWND from GPUI).
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"

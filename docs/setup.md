@@ -56,7 +56,6 @@ Create `~/.config/scriba/config.json`:
 ```bash
 cd apps/desktop
 cargo run --release              # first launch shows "Sign in with Google"
-./target/release/scriba --install-shortcut   # Super+Shift+N → toggle (GNOME)
 ```
 
 Signing in opens the website's `/desktop-auth` page, so the website must be

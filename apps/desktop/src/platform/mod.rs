@@ -6,10 +6,6 @@
 //! | Function | Linux (GNOME) | Windows |
 //! | --- | --- | --- |
 //! | `ipc_send` / `ipc_listen` / `ipc_cleanup` | unix socket in `$XDG_RUNTIME_DIR` | named pipe `\\.\pipe\scriba-<user>` |
-//! | `register_hotkey` | nothing (GNOME custom shortcut runs `scriba --toggle`) | nothing (no global shortcut: open from the Start menu) |
-//! | `install_shortcut` | writes the GNOME custom shortcut with `gsettings` | nothing to do |
-//! | `reduce` | quit (GNOME can't re-raise a minimised window) | quit (user's choice) |
-//! | `toggle` | quit | quit if in front, else restore and focus |
 //! | `init_window` | nothing | frameless: no 1 px DWM border, own resize edges |
 //! | `drag_window` | `start_window_move()` on mouse down | caption hit-test area |
 //! | `data_dir` | `~/.local/share/scriba` | `%LOCALAPPDATA%\scriba` |

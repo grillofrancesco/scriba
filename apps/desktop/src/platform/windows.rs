@@ -1,7 +1,6 @@
 //! Windows 10 / 11.
 
-use crate::ipc::Command;
-use gpui::{App, InteractiveElement, Window, WindowControlArea};
+use gpui::{InteractiveElement, Window, WindowControlArea};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -16,7 +15,7 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, GetWindowRect, HTBOTTOM,
-    HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsIconic,
+    HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SetWindowLongPtrW, SetWindowPos, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WNDPROC,
 };
@@ -122,41 +121,7 @@ pub fn ipc_listen(mut on_line: impl FnMut(&str) -> bool + Send + 'static) -> std
 /// Named pipes disappear with the process.
 pub fn ipc_cleanup() {}
 
-// ----- global hotkey ----------------------------------------------------------
-
-/// None on Windows (user's choice): Scriba is opened from the Start menu and
-/// closed with ×, Ctrl+Q or `scriba --quit`. (A Win+Shift+N hotkey that only
-/// worked while Scriba ran was tried and dropped: it could close the app but
-/// never reopen it.)
-pub fn register_hotkey(_tx: async_channel::Sender<Command>) {}
-
-/// No global shortcut on Windows: nothing to install.
-pub fn install_shortcut() -> anyhow::Result<String> {
-    Ok("On Windows Scriba has no global shortcut: open it from the Start menu.".into())
-}
-
 // ----- window -------------------------------------------------------------------
-
-/// Same as Linux (the user's choice): save and quit. The Start menu opens it
-/// again.
-pub fn reduce(_window: &mut Window, cx: &mut App) {
-    cx.quit();
-}
-
-/// `scriba --toggle`: in front → quit; minimised or behind other
-/// windows → restore and focus. A minimised window can still be the
-/// "active" one (e.g. when the Start menu had focus), hence the IsIconic.
-pub fn toggle(window: &mut Window, cx: &mut App) {
-    let minimised = match hwnd_of(window) {
-        Some(h) => unsafe { IsIconic(h) != 0 },
-        None => false,
-    };
-    if window.is_window_active() && !minimised {
-        reduce(window, cx);
-    } else {
-        window.activate_window();
-    }
-}
 
 fn hwnd_of(window: &Window) -> Option<HWND> {
     // the trait method: gpui's own `window_handle()` returns its window id

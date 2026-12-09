@@ -134,6 +134,10 @@ Artifacts, in `apps\desktop\target\release\`:
   - Nothing starts at login.
   - No global hotkey on Windows.
   - Frameless window.
+- **After this report:** every open/close shortcut was removed on all
+  platforms: `--toggle`, `--install-shortcut` (the GNOME Super+Shift+N
+  shortcut), `--minimized` and Ctrl+Q. Scriba now closes only with the ×.
+  The `--toggle` and Ctrl+Q items above no longer apply.
 - **Open:** the sign-in website runs only on `localhost:3010`, so every PC
   that signs in needs it running locally.
 - `apps/web/src/routeTree.gen.ts` showed a line-ending-only change made by
