@@ -84,6 +84,24 @@ function parseTarget(params: URLSearchParams): Target | null {
   return null;
 }
 
+// Android package that handles each app scheme.
+const APP_PACKAGES: Record<string, string> = {
+  "scriba:": "com.grillofrancesco.scriba",
+  "exp:": "host.exp.exponent", // Expo Go
+};
+
+/**
+ * Chrome on Android opens an app reliably only from an intent link:
+ * scriba://auth?token=… → intent://auth?token=…#Intent;scheme=scriba;package=…;end
+ */
+function androidIntent(appUrl: string): string {
+  const url = new URL(appUrl);
+  const scheme = url.protocol.slice(0, -1);
+  const rest = appUrl.slice(url.protocol.length).replace(/^\/\//, "");
+  const pkg = APP_PACKAGES[url.protocol];
+  return `intent://${rest}#Intent;scheme=${scheme};${pkg ? `package=${pkg};` : ""}end`;
+}
+
 function destination(target: Target, token: string): string {
   if (target.kind === "desktop") {
     const url = new URL(`http://127.0.0.1:${target.port}/callback`);
@@ -129,7 +147,8 @@ export const signInPage = httpAction(async (ctx, req) => {
       `<h1>Sign in to Scriba</h1>
        <p class="muted">Signed in as</p>
        <p>${who}</p>
-       <a class="btn" href="${escapeHtml(to)}">Continue to the app</a>
+       <a class="btn" href="${escapeHtml(androidIntent(to))}">Continue to the app</a>
+       <p class="small muted">Didn't open? <a href="${escapeHtml(to)}">Try this link</a></p>
        <button id="switch" class="link">Use another account</button>
        <p id="error" class="error"></p>
        <script>
@@ -242,6 +261,8 @@ function page(status: number, body: string): Response {
   }
   .btn:disabled { opacity: 0.6; cursor: default; }
   a.btn { display: block; text-decoration: none; }
+  .small { font-size: 13px; margin-top: 10px; }
+  .small a { color: inherit; text-decoration: underline; }
   .link {
     margin-top: 10px; padding: 4px; font: inherit; font-size: 14px; color: var(--muted);
     background: none; border: none; text-decoration: underline; cursor: pointer;
