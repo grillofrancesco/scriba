@@ -43,7 +43,7 @@ apps/desktop/src
 | Keys | Action |
 | --- | --- |
 | Two-finger horizontal swipe, Ctrl+Alt+←/→, Ctrl+PgUp/PgDn | previous / next note |
-| Ctrl+scroll down / up, Ctrl+O, header grid button | overview / back |
+| Ctrl+D or Ctrl+O, Ctrl+scroll down / up, header grid button | dashboard (overview) / back |
 | Esc | close overview |
 | Ctrl+N | new note |
 | Ctrl+Shift+Backspace | delete note |

@@ -36,6 +36,7 @@ pub fn bindings() -> Vec<gpui::KeyBinding> {
         K::new("ctrl-pagedown", NextNote, None),
         K::new("ctrl-pageup", PrevNote, None),
         K::new("ctrl-n", NewNote, None),
+        K::new("ctrl-d", ToggleOverview, None),
         K::new("ctrl-o", ToggleOverview, None),
         K::new("escape", CloseOverview, None),
         K::new("ctrl-shift-backspace", DeleteNote, None),
@@ -1031,7 +1032,7 @@ impl Scriba {
                                     "Dashboard"
                                 })
                                 .detail("All your notes as cards.")
-                                .shortcut("Ctrl+O")
+                                .shortcut("Ctrl+D")
                                 .build(),
                             )
                             .on_click(cx.listener(|this, _, window, cx| {
