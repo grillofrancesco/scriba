@@ -1,7 +1,8 @@
-//! Desktop sign-in through the website (Better Auth + Google):
+//! Desktop sign-in through the hosted page on Convex (Better Auth + Google,
+//! see `convex/signIn.ts`):
 //!
 //! 1. listen on a random loopback port
-//! 2. open `{web}/desktop-auth?port=…&state=…` in the browser
+//! 2. open `{convex site}/sign-in?port=…&state=…` in the browser
 //! 3. the page signs the user in and redirects to
 //!    `http://127.0.0.1:{port}/callback?token=<one-time token>&state=…`
 //! 4. exchange the one-time token with Better Auth (on Convex) for a session
@@ -85,7 +86,7 @@ pub async fn login(cfg: Config) -> Result<Session> {
         .context("bind loopback")?;
     let port = listener.local_addr()?.port();
     let state = uuid::Uuid::new_v4().simple().to_string();
-    let url = format!("{}/desktop-auth?port={port}&state={state}", cfg.web_url());
+    let url = format!("{}/sign-in?port={port}&state={state}", cfg.site_url());
     open::that_detached(&url).with_context(|| format!("open browser at {url}"))?;
     log::info!("waiting for browser sign-in on port {port}");
     let ott = tokio::time::timeout(Duration::from_secs(300), accept_callback(&listener, &state))
@@ -228,7 +229,7 @@ struct VerifyUser {
 async fn exchange(cfg: &Config, ott: &str) -> Result<Session> {
     let resp = http()
         .post(format!("{}/api/auth/one-time-token/verify", cfg.site_url()))
-        .header("Origin", cfg.web_url())
+        .header("Origin", cfg.site_url())
         .json(&serde_json::json!({ "token": ott }))
         .send()
         .await

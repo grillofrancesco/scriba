@@ -27,7 +27,7 @@ USAGE:
 
 ENV:
   SCRIBA_OFFLINE=1            skip sign-in, local notes only
-  SCRIBA_CONVEX_URL, SCRIBA_CONVEX_SITE_URL, SCRIBA_WEB_URL
+  SCRIBA_CONVEX_URL, SCRIBA_CONVEX_SITE_URL
   RUST_LOG=info               logging
 ";
 

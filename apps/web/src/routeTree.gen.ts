@@ -10,20 +10,15 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthedRouteImport } from './routes/_authed'
-import { Route as DesktopAuthRouteImport } from './routes/desktop-auth'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
+import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as AuthedJoinTokenRouteImport } from './routes/_authed/join.$token'
 import { Route as AuthedNotesUuidRouteImport } from './routes/_authed/notes.$uuid'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DesktopAuthRoute = DesktopAuthRouteImport.update({
-  id: '/desktop-auth',
-  path: '/desktop-auth',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -35,6 +30,11 @@ const AuthedIndexRoute = AuthedIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AuthedRoute,
+} as any)
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth/callback',
+  path: '/auth/callback',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthedJoinTokenRoute = AuthedJoinTokenRouteImport.update({
   id: '/join/$token',
@@ -54,15 +54,15 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
-  '/desktop-auth': typeof DesktopAuthRoute
   '/sign-in': typeof SignInRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/join/$token': typeof AuthedJoinTokenRoute
   '/notes/$uuid': typeof AuthedNotesUuidRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
-  '/desktop-auth': typeof DesktopAuthRoute
   '/sign-in': typeof SignInRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/': typeof AuthedIndexRoute
   '/join/$token': typeof AuthedJoinTokenRoute
   '/notes/$uuid': typeof AuthedNotesUuidRoute
@@ -71,8 +71,8 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authed': typeof AuthedRouteWithChildren
-  '/desktop-auth': typeof DesktopAuthRoute
   '/sign-in': typeof SignInRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/join/$token': typeof AuthedJoinTokenRoute
   '/_authed/notes/$uuid': typeof AuthedNotesUuidRoute
@@ -82,15 +82,15 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/desktop-auth'
     | '/sign-in'
+    | '/auth/callback'
     | '/join/$token'
     | '/notes/$uuid'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/desktop-auth'
     | '/sign-in'
+    | '/auth/callback'
     | '/'
     | '/join/$token'
     | '/notes/$uuid'
@@ -98,8 +98,8 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_authed'
-    | '/desktop-auth'
     | '/sign-in'
+    | '/auth/callback'
     | '/_authed/'
     | '/_authed/join/$token'
     | '/_authed/notes/$uuid'
@@ -108,8 +108,8 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
-  DesktopAuthRoute: typeof DesktopAuthRoute
   SignInRoute: typeof SignInRoute
+  AuthCallbackRoute: typeof AuthCallbackRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -120,13 +120,6 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthedRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/desktop-auth': {
-      id: '/desktop-auth'
-      path: '/desktop-auth'
-      fullPath: '/desktop-auth'
-      preLoaderRoute: typeof DesktopAuthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -142,6 +135,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof AuthedIndexRouteImport
       parentRoute: typeof AuthedRoute
+    }
+    '/auth/callback': {
+      id: '/auth/callback'
+      path: '/auth/callback'
+      fullPath: '/auth/callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authed/join/$token': {
       id: '/_authed/join/$token'
@@ -184,8 +184,8 @@ const AuthedRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
-  DesktopAuthRoute: DesktopAuthRoute,
   SignInRoute: SignInRoute,
+  AuthCallbackRoute: AuthCallbackRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

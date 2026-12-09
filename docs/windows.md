@@ -90,22 +90,13 @@ the user for the `convex_url` value):
 
 ```json
 {
-  "convex_url": "https://<deployment>.convex.cloud",
-  "web_url": "http://localhost:3010"
+  "convex_url": "https://<deployment>.convex.cloud"
 }
 ```
 
-Sign-in opens the website in the browser, and the website currently runs
-only locally (`http://localhost:3010`, which is also the Google OAuth
-redirect). So to test sign-in and sync, run the website on this PC too:
-
-```powershell
-winget install Oven-sh.Bun
-# from the repo root; .env.prod.local is not in git: ask the user to copy it
-# from the Linux PC to the repo root first
-bun install
-bun run web:prod          # leave it running, http://localhost:3010
-```
+Sign-in opens the sign-in page served by Convex
+(`https://<deployment>.convex.site/sign-in`) in the browser; nothing needs to
+run locally.
 
 To test everything else without signing in, set `SCRIBA_OFFLINE=1`
 (`$env:SCRIBA_OFFLINE=1` in PowerShell before starting the app).

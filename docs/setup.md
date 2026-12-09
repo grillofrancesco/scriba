@@ -21,15 +21,17 @@ VITE_SITE_URL=http://localhost:3010
 In [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials):
 
 1. *Create credentials → OAuth client ID → Web application*
-2. **Authorized JavaScript origins**: `http://localhost:3010`
-3. **Authorized redirect URIs**: `http://localhost:3010/api/auth/callback/google`
-4. (OAuth consent screen: "External", add yourself as a test user.)
+2. **Authorized redirect URIs**: one per deployment, on its `.convex.site`
+   address (Better Auth runs there, for every client):
+   - `https://agreeable-jay-280.eu-west-1.convex.site/api/auth/callback/google` (dev)
+   - `https://ceaseless-guineapig-532.eu-west-1.convex.site/api/auth/callback/google` (prod)
+3. (OAuth consent screen: "External", add yourself as a test user.)
 
 ## 3. Convex environment variables
 
 ```bash
 bunx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
-bunx convex env set SITE_URL http://localhost:3010
+bunx convex env set WEB_ORIGINS http://localhost:3010   # websites allowed to receive a sign-in (comma-separated)
 bunx convex env set GOOGLE_CLIENT_ID <client id>
 bunx convex env set GOOGLE_CLIENT_SECRET <client secret>
 ```
@@ -46,8 +48,7 @@ Create `~/.config/scriba/config.json`:
 
 ```json
 {
-  "convex_url": "https://<name>.convex.cloud",
-  "web_url": "http://localhost:3010"
+  "convex_url": "https://<name>.convex.cloud"
 }
 ```
 
@@ -58,17 +59,19 @@ cd apps/desktop
 cargo run --release              # first launch shows "Sign in with Google"
 ```
 
-Signing in opens the website's `/desktop-auth` page, so the website must be
-running for the desktop login (only for the login itself — sync talks to
-Convex directly).
+Signing in opens the sign-in page served by Convex
+(`https://<name>.convex.site/sign-in`) in the browser; the website doesn't
+need to be running.
 
 Without an account: `SCRIBA_OFFLINE=1 cargo run` keeps notes local only.
 
 ## 6. Production (desktop without `convex dev`)
 
 The production deployment is `ceaseless-guineapig-532`. It has the same env
-vars as dev (its own `BETTER_AUTH_SECRET`, `SITE_URL=http://localhost:3010`,
-the same Google client — the redirect URI is the same localhost one).
+vars as dev (its own `BETTER_AUTH_SECRET`, `WEB_ORIGINS=http://localhost:3010`,
+the same Google client with the prod redirect URI from step 2). Better Auth's
+address is the deployment's own `CONVEX_SITE_URL`, so there is nothing else
+to set.
 
 ```bash
 bunx convex deploy                 # push functions/schema/crons to prod
@@ -78,13 +81,12 @@ The desktop points at prod in `~/.config/scriba/config.json`:
 
 ```json
 {
-  "convex_url": "https://ceaseless-guineapig-532.eu-west-1.convex.cloud",
-  "web_url": "http://localhost:3010"
+  "convex_url": "https://ceaseless-guineapig-532.eu-west-1.convex.cloud"
 }
 ```
 
-Sync needs nothing running locally. The website is only needed to **sign in**
-(first launch, or when the session expires): start it against prod with
+Neither sync nor sign-in needs anything running locally. The website (to view
+notes and open share links) runs against prod with
 
 ```bash
 bun run web:prod     # reads .env.prod.local (VITE_* of the prod deployment)
