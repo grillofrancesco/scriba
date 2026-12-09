@@ -33,3 +33,4 @@ One-time setup (Google OAuth client, Convex env vars, desktop config) is in
 - [docs/architecture.md](docs/architecture.md) — data model, sync, auth flow
 - [docs/desktop.md](docs/desktop.md) — desktop features, shortcuts, platform limitations & roadmap
 - [docs/windows.md](docs/windows.md) — build, test and package the desktop app on Windows
+- [docs/android.md](docs/android.md) — Android app plan (Expo)
