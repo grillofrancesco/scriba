@@ -4,8 +4,7 @@
 //! ```json
 //! {
 //!   "convex_url": "https://xxx.convex.cloud",
-//!   "convex_site_url": "https://xxx.convex.site",
-//!   "web_url": "http://localhost:3010"
+//!   "convex_site_url": "https://xxx.convex.site"
 //! }
 //! ```
 
@@ -18,8 +17,6 @@ pub struct Config {
     pub convex_url: Option<String>,
     #[serde(default)]
     pub convex_site_url: Option<String>,
-    #[serde(default)]
-    pub web_url: Option<String>,
 }
 
 impl Config {
@@ -39,18 +36,12 @@ impl Config {
         if let Some(v) = env("SCRIBA_CONVEX_SITE_URL") {
             cfg.convex_site_url = Some(v);
         }
-        if let Some(v) = env("SCRIBA_WEB_URL") {
-            cfg.web_url = Some(v);
-        }
         // .convex.site is derivable from .convex.cloud
         if cfg.convex_site_url.is_none() {
             cfg.convex_site_url = cfg
                 .convex_url
                 .as_ref()
                 .map(|u| u.replace(".convex.cloud", ".convex.site"));
-        }
-        if cfg.web_url.is_none() {
-            cfg.web_url = Some("http://localhost:3010".into());
         }
         cfg
     }
@@ -64,12 +55,6 @@ impl Config {
     }
     pub fn site_url(&self) -> &str {
         self.convex_site_url
-            .as_deref()
-            .unwrap_or_default()
-            .trim_end_matches('/')
-    }
-    pub fn web_url(&self) -> &str {
-        self.web_url
             .as_deref()
             .unwrap_or_default()
             .trim_end_matches('/')

@@ -4,15 +4,26 @@ import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
 import authConfig from "./auth.config";
 import { components } from "./_generated/api";
+import { env } from "./_generated/server";
 import type { DataModel } from "./_generated/dataModel";
 
-const siteUrl = process.env.SITE_URL!;
+/** Origins of the websites allowed to receive a sign-in (`WEB_ORIGINS`). */
+export function webOrigins(): string[] {
+  return (env.WEB_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+}
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
 export const createAuthOptions = (ctx: GenericCtx<DataModel>) =>
   ({
-    baseURL: siteUrl,
+    // Every client signs in here, on the deployment's own .convex.site
+    // address (see convex/signIn.ts and docs/architecture.md → Auth).
+    baseURL: env.CONVEX_SITE_URL,
+    // The website reaches /api/auth/* through its proxy, from its own origin.
+    trustedOrigins: webOrigins(),
     database: authComponent.adapter(ctx),
     socialProviders: {
       google: {
@@ -21,8 +32,8 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) =>
       },
     },
     plugins: [
-      // Lets the website hand a short-lived token to the desktop app
-      // (see apps/web/src/routes/desktop-auth.tsx and docs/auth.md).
+      // The sign-in page hands a short-lived token to the desktop app and
+      // the website, which trade it for a session.
       oneTimeToken({ expiresIn: 3 }),
       convex({ authConfig }),
     ],
