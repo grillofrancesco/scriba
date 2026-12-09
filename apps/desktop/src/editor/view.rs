@@ -664,12 +664,11 @@ impl Editor {
     }
 
     fn clamp_scroll(&mut self) {
-        if let Some(l) = &self.layout {
-            let max = (l.content_height - l.bounds.size.height).max(px(0.));
-            self.scroll_y = self.scroll_y.max(px(0.)).min(max);
-        } else {
-            self.scroll_y = self.scroll_y.max(px(0.));
-        }
+        let max = match &self.layout {
+            Some(l) => max_scroll(l.content_height, l.bounds.size.height),
+            None => px(0.),
+        };
+        self.scroll_y = self.scroll_y.max(px(0.)).min(max);
     }
 
     // ----- actions ----------------------------------------------------------
@@ -1158,6 +1157,18 @@ impl IntoElement for EditorElement {
     }
 }
 
+/// How far a note `text_h` tall can scroll in a view `view_h` tall. A note
+/// that doesn't fit can scroll until its last line reaches the top third of
+/// the view, so the end of the note isn't stuck at the bottom edge.
+fn max_scroll(text_h: Pixels, view_h: Pixels) -> Pixels {
+    let pad_top = px(theme::PAD_TOP);
+    let total = pad_top + text_h + px(theme::PAD_BOTTOM);
+    if total <= view_h {
+        return px(0.);
+    }
+    (pad_top + text_h - view_h / 3.).max(total - view_h)
+}
+
 fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
@@ -1380,7 +1391,6 @@ impl Element for EditorElement {
             text_width,
             alpha,
         );
-        let content_height = y + px(theme::PAD_TOP + theme::PAD_BOTTOM);
         let peek = peek.map(|(t, side)| {
             let x = dx + side * (w + PAGE_GAP);
             let (lines, _) = lay_out(window, &t, None, text_width, pos_alpha(x, w));
@@ -1396,7 +1406,7 @@ impl Element for EditorElement {
 
         self.editor.update(cx, |ed, _| {
             let view_h = bounds.size.height;
-            let max_scroll = (content_height - view_h).max(px(0.));
+            let max_scroll = max_scroll(y, view_h);
             let mut layout = Layout {
                 bounds,
                 origin: point(
@@ -1404,7 +1414,7 @@ impl Element for EditorElement {
                     bounds.origin.y + px(theme::PAD_TOP),
                 ),
                 lines,
-                content_height: content_height - px(theme::PAD_TOP + theme::PAD_BOTTOM),
+                content_height: y,
                 text_width,
                 peek,
             };
@@ -1531,14 +1541,14 @@ impl Element for EditorElement {
             }
 
             // minimal scrollbar
-            let total = layout.content_height + px(theme::PAD_TOP + theme::PAD_BOTTOM);
             let view_h = bounds.size.height;
-            if total > view_h + px(1.) {
+            let max_scroll = max_scroll(layout.content_height, view_h);
+            let total = max_scroll + view_h;
+            if max_scroll > px(1.) {
                 // keep the thumb clear of the rounded window corners
                 let inset = px(theme::WINDOW_RADIUS);
                 let track = view_h - inset * 2.;
                 let thumb_h = (track * (view_h / total)).max(px(28.));
-                let max_scroll = total - view_h;
                 let y = bounds.top() + inset + (track - thumb_h) * (scroll_y / max_scroll);
                 window.paint_quad(
                     fill(
