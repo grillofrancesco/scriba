@@ -7,11 +7,11 @@ and building the app: [mobile.md](mobile.md).
 
 | Topic | Decision |
 | --- | --- |
-| Where to work | Code on the Fedora machine; during development the app runs in **Expo Go** on the phone (scan the QR code of `npx expo start`). No Android SDK or emulator on Fedora. |
-| APK build | On the Windows PC (Android Studio's SDK + JDK 17): `expo prebuild` + `gradlew assembleRelease`, signed with the debug key. |
-| Stack | Expo SDK 58 / React Native in `apps/mobile`, with its own npm `node_modules` (not in the bun workspace). Expo Go until a native module (live Markdown) needs a development build. |
+| Where to work | Code on the Fedora machine; on the phone a **development build** (built once on Windows) loads the code from `npx expo start` (QR code). Expo Go can't receive the sign-in link. No Android SDK or emulator on Fedora. |
+| APK build | On the Windows PC (Android Studio's SDK + JDK 17): `expo prebuild` + `gradlew assembleDebug` (development build) / `assembleRelease` (release APK), signed with the debug key. |
+| Stack | Expo SDK 58 / React Native in `apps/mobile`, with its own npm `node_modules` (not in the bun workspace), `expo-dev-client` for the development build. |
 | Distribution | A personal APK, installed by hand on my phone. No Play Store for now. |
-| Test devices | The phone (Expo Go, then the APK); the emulator on the Windows PC. |
+| Test devices | The phone (development build, then the release APK); the emulator on the Windows PC. |
 | Deployment | Prod by default (`EXPO_PUBLIC_CONVEX_URL` switches to dev). |
 | Backend | Unchanged `convex/` functions and tables (`notes.list`, `notes.upsert`, `users.ensure`). Only the auth config changes (see Sign-in). |
 | Auth host | Better Auth's `baseURL` moves from the website (`localhost:3010`) to `https://<deployment>.convex.site`, for **every** client. No client needs the website to sign in. |

@@ -1,13 +1,15 @@
 // Android sign-in, same flow as the desktop (see docs/architecture.md → Auth):
 //
 // 1. open <convex site>/sign-in?app_redirect=<return URL> in a browser tab
-//    (Custom Tab); the return URL is scriba://auth in the APK and
+//    (Custom Tab); the return URL is scriba://auth in the app (development
+//    or release build) and
 //    exp://<LAN ip>:8081/--/auth in Expo Go
 // 2. the page signs in with Google and redirects to <return URL>?token=…
 // 3. trade the one-time token for a Better Auth session token, kept in
 //    SecureStore (encrypted with the Android Keystore)
 // 4. the session token buys short-lived Convex JWTs (convexJwt below)
 
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
@@ -50,12 +52,36 @@ export async function clearSession(): Promise<void> {
  * user closed the browser tab.
  */
 export async function signIn(): Promise<Session | null> {
-  const returnUrl = Linking.createURL("auth");
+  // Development and release builds: the app's own scheme. (createURL would
+  // mix in the dev server address there: scriba://192.168.x.x:8081auth.)
+  // Expo Go can't receive links from the browser, but keeps its exp:// URL.
+  const returnUrl =
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+      ? Linking.createURL("auth")
+      : "scriba://auth";
   const url = `${CONVEX_SITE_URL}/sign-in?app_redirect=${encodeURIComponent(returnUrl)}`;
-  const result = await WebBrowser.openAuthSessionAsync(url, returnUrl);
-  if (result.type !== "success") return null;
 
-  const { queryParams } = Linking.parse(result.url);
+  // On Android openAuthSessionAsync races "app became active" (reported as
+  // dismiss) against "link received": when the first wins, the link with the
+  // token arrives just after. Listening ourselves keeps it either way.
+  let received: string | null = null;
+  const subscription = Linking.addEventListener("url", ({ url: incoming }) => {
+    if (incoming.startsWith(returnUrl)) received = incoming;
+  });
+  let redirect: string | null;
+  try {
+    const result = await WebBrowser.openAuthSessionAsync(url, returnUrl);
+    redirect = result.type === "success" ? result.url : received;
+    if (!redirect) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      redirect = received;
+    }
+  } finally {
+    subscription.remove();
+  }
+  if (!redirect) return null;
+
+  const { queryParams } = Linking.parse(redirect);
   const token = queryParams?.token;
   if (typeof token !== "string" || !token) throw new Error("The sign-in page returned no token");
   return await exchange(token);
