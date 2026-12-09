@@ -1031,7 +1031,7 @@ impl Scriba {
                                 } else {
                                     "Dashboard"
                                 })
-                                .detail("All your notes as cards.")
+                                .detail("All your notes as cards, plus the shortcuts.")
                                 .shortcut("Ctrl+D")
                                 .build(),
                             )
@@ -1253,6 +1253,7 @@ impl Scriba {
                     .children(cards)
                     .child(new_card),
             )
+            .child(crate::shortcuts::panel())
             .child(
                 div()
                     .mt(px(16.))

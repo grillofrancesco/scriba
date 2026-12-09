@@ -8,6 +8,7 @@ mod editor;
 mod fonts;
 mod ipc;
 mod platform;
+mod shortcuts;
 mod store;
 mod sync;
 mod theme;
