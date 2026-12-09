@@ -6,7 +6,7 @@ use super::buffer::{Buffer, EditKind, Selection};
 use super::markdown::{Block, LineView, Style, TASK_PAD, code_state, render_line};
 use crate::theme;
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
+    App, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, FontStyle, FontWeight,
     GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent,
@@ -624,10 +624,19 @@ impl Editor {
         cx.notify();
     }
 
-    fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.is_selecting
-            && ev.pressed_button == Some(MouseButton::Left)
-            && let Some(o) = self.offset_for_point(ev.position)
+    /// Extends a mouse selection. Registered on the window (see `paint`),
+    /// so it keeps following the pointer outside the editor and, as the
+    /// OS captures the mouse during a drag, outside the window too.
+    fn on_mouse_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self.is_selecting {
+            return;
+        }
+        if ev.pressed_button != Some(MouseButton::Left) {
+            // released where we couldn't hear it
+            self.is_selecting = false;
+            return;
+        }
+        if let Some(o) = self.offset_for_point(ev.position)
             && o != self.buffer.sel.head
         {
             self.buffer.sel.head = o;
@@ -1128,7 +1137,6 @@ impl Render for Editor {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(EditorElement {
                 editor: cx.entity(),
@@ -1440,6 +1448,15 @@ impl Element for EditorElement {
             cx,
         );
         let focused = focus.is_focused(window);
+
+        if self.editor.read(cx).is_selecting {
+            let editor = self.editor.downgrade();
+            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble {
+                    let _ = editor.update(cx, |e, cx| e.on_mouse_move(ev, cx));
+                }
+            });
+        }
 
         let Some(layout) = self.editor.update(cx, |e, _| e.layout.take()) else {
             return;
