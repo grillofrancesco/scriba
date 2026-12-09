@@ -26,7 +26,7 @@ only once sign-in and sync are reliable on both the emulator and the phone.
 1. **This plan** (`docs/android.md`), agreed before any code.
 2. **Auth on `convex.site`** (own branch, before any Android code), tested on
    dev with the desktop and the website:
-   - Convex: `SITE_URL` / `baseURL` = the deployment's `convex.site`; Google
+   - Convex: `baseURL` = the deployment's `convex.site` (`CONVEX_SITE_URL`); Google
      redirect URI `https://<deployment>.convex.site/api/auth/callback/google`
      (dev and prod).
    - Desktop: the browser hand-off page moves from the website

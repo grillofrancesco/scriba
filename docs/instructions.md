@@ -31,9 +31,9 @@ Installer and portable zip for Windows: see [windows.md](windows.md).
 
 ## Signing in
 
-First launch or "Session expired": from the repo root start the website with
-`bun run web:prod`, click **Sign in with Google** in the app, and once the browser
-tab says you're signed in stop the website again.
+First launch or "Session expired": click **Sign in with Google** in the app.
+The browser opens Scriba's sign-in page (served by Convex, nothing to start);
+once the tab says you're signed in you can close it.
 
 ## Variants
 

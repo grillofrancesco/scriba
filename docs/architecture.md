@@ -11,6 +11,8 @@
  │ website      │ ───────────────────────────────────┘
  │ TanStack     │  /api/auth/* proxied to <deployment>.convex.site
  └──────────────┘
+
+ Sign-in for every client: <deployment>.convex.site/sign-in (convex/signIn.ts)
 ```
 
 ## Data model (`convex/schema.ts`)
@@ -73,18 +75,33 @@ a CRDT (Loro / yrs) can replace LWW later without changing the tables much.
 
 ## Auth
 
-- Website: standard Better Auth + Convex setup (cookie session, Google).
-- Desktop (`apps/desktop/src/auth.rs`):
-  1. listens on `127.0.0.1:<random port>`
-  2. opens `http://localhost:3010/desktop-auth?port=…&state=…`
-  3. the page signs in with Google if needed, mints a Better Auth
-     **one-time token** and redirects to the loopback callback
-  4. the app exchanges it at `<site>/api/auth/one-time-token/verify` for a
-     session token, stored in `~/.local/share/scriba/session.json` (0600)
-  5. `GET <site>/api/auth/convex/token` with `Authorization: Bearer <session>`
-     returns a 15-minute Convex JWT; the convex client re-fetches it on every
-     reconnect and every 10 minutes.
+Better Auth runs on Convex; its `baseURL` is the deployment's own
+`CONVEX_SITE_URL` (`https://<deployment>.eu-west-1.convex.site`), which is
+also where Google redirects (`/api/auth/callback/google`). Every client signs
+in on the hosted page `/sign-in` there (`convex/signIn.ts`):
 
-  The desktop currently shares the browser's session: signing out on the
-  website also signs out the desktop. Moving the token to the system keyring
-  (Secret Service) is a TODO.
+1. Not signed in: the page shows "Continue with Google". It calls
+   `/api/auth/sign-in/social` on the same origin, so Google comes back to the
+   page with a session cookie on `convex.site`.
+2. Signed in: the page mints a Better Auth **one-time token** (3 minutes,
+   single use) and redirects to the client that asked:
+   - desktop: `/sign-in?port=…&state=…` → `http://127.0.0.1:<port>/callback?token=…&state=…`
+   - website: `/sign-in?redirect_to=…` → `<redirect_to>?token=…`; the
+     origin must be listed in the `WEB_ORIGINS` env var (also Better Auth's
+     `trustedOrigins`), anything else is refused.
+3. The client trades the token at `/api/auth/one-time-token/verify` for the
+   session.
+
+- **Desktop** (`apps/desktop/src/auth.rs`): listens on `127.0.0.1:<random
+  port>`, opens the page, exchanges the token directly with Convex and keeps
+  the session token in `~/.local/share/scriba/session.json` (0600).
+  `GET <site>/api/auth/convex/token` with `Authorization: Bearer <session>`
+  returns a 15-minute Convex JWT; the convex client re-fetches it on every
+  reconnect and every 10 minutes.
+- **Website**: `/sign-in` redirects to the hosted page; `/auth/callback`
+  verifies the token through the `/api/auth/*` proxy, which sets the session
+  cookie on the website's own origin, so server rendering sees it.
+
+All clients get the same Better Auth session as the browser on `convex.site`:
+signing out on the website also signs out the desktop. Moving the desktop
+token to the system keyring (Secret Service) is a TODO.
