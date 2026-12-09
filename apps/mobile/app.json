@@ -25,7 +25,13 @@
     },
     "plugins": [
       "expo-web-browser",
-      ["expo-secure-store", { "configureAndroidBackup": true }]
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true
+        }
+      ],
+      "expo-sqlite"
     ]
   }
 }

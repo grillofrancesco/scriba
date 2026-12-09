@@ -1,7 +1,9 @@
 # Android app — plan
 
-Status: steps 1–4 done (auth on `convex.site`, scaffold, sign-in). Running
-and building the app: [mobile.md](mobile.md).
+Status: steps 1–5 written (auth on `convex.site`, scaffold, sign-in, local
+store + sync, notes UI with a plain-text editor); to be verified on the phone
+with the development build. Live Markdown is next. Running and building the
+app: [mobile.md](mobile.md).
 
 ## Decisions
 

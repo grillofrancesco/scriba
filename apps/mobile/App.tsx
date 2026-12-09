@@ -1,10 +1,14 @@
 import { StatusBar } from "expo-status-bar";
-import { ConvexProviderWithAuth, ConvexReactClient, useConvexAuth, useMutation, useQuery } from "convex/react";
+import { ConvexProviderWithAuth, ConvexReactClient, useConvexAuth, useMutation } from "convex/react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { api } from "./src/api";
 import { clearSession, convexJwt, loadSession, SessionExpired, signIn, type Session } from "./src/auth";
 import { CONVEX_URL } from "./src/config";
+import { notesController } from "./src/notes/useNotes";
+import { NotesScreen } from "./src/ui/NotesScreen";
+import { colors } from "./src/ui/theme";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
 const convex = new ConvexReactClient(CONVEX_URL, { unsavedChangesWarning: false });
 
@@ -88,21 +92,21 @@ function useConvexTokenAuth() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <ConvexProviderWithAuth client={convex} useAuth={useConvexTokenAuth}>
-        <View style={styles.page}>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <ConvexProviderWithAuth client={convex} useAuth={useConvexTokenAuth}>
           <Screen />
-        </View>
-        <StatusBar style="dark" />
-      </ConvexProviderWithAuth>
-    </AuthProvider>
+          <StatusBar style="dark" />
+        </ConvexProviderWithAuth>
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }
 
 function Screen() {
   const { loading, session } = useAuthState();
-  if (loading) return <ActivityIndicator color={colors.muted} />;
-  return session ? <SignedIn session={session} /> : <SignInScreen />;
+  if (session) return <SignedIn session={session} />;
+  return <View style={styles.page}>{loading ? <ActivityIndicator color={colors.muted} /> : <SignInScreen />}</View>;
 }
 
 function SignInScreen() {
@@ -127,53 +131,24 @@ function SignInScreen() {
 
 function SignedIn({ session }: { session: Session }) {
   const { signOut } = useAuthState();
-  const { isLoading, isAuthenticated } = useConvexAuth();
+  const { isAuthenticated } = useConvexAuth();
   const ensure = useMutation(api.users.ensure);
-  const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
-  const [ensureError, setEnsureError] = useState<string | null>(null);
 
+  // Creates / refreshes the Scriba user; notes:list returns null until then.
   useEffect(() => {
     if (!isAuthenticated) return;
-    ensure().catch((e) => setEnsureError(e instanceof Error ? e.message : String(e)));
+    ensure().catch((e) => console.warn("users.ensure failed", e));
   }, [isAuthenticated, ensure]);
 
-  const status = isLoading
-    ? "Connecting to Convex…"
-    : isAuthenticated
-      ? me
-        ? "Connected to Convex"
-        : "Loading your account…"
-      : "Not connected to Convex";
-
-  return (
-    <View style={styles.card}>
-      <Text style={styles.title}>Signed in</Text>
-      <Text style={styles.body}>{me?.name ?? session.name}</Text>
-      <Text style={styles.muted}>{me?.email ?? session.email}</Text>
-      <View style={styles.statusRow}>
-        <View style={[styles.dot, { backgroundColor: isAuthenticated && me ? colors.ok : colors.warn }]} />
-        <Text style={styles.muted}>{status}</Text>
-      </View>
-      {ensureError ? <Text style={styles.error}>{ensureError}</Text> : null}
-      <Pressable style={[styles.button, styles.ghost]} onPress={() => void signOut()}>
-        <Text style={[styles.buttonText, styles.ghostText]}>Sign out</Text>
-      </Pressable>
-    </View>
-  );
+  const onSignOut = () => {
+    // Sign-out forgets the notes on this phone (like the desktop).
+    notesController().resetLocal();
+    void signOut();
+  };
+  return <NotesScreen email={session.email} onSignOut={onSignOut} />;
 }
 
 // ---------------------------------------------------------------- styles
-
-const colors = {
-  bg: "#f7f6f2",
-  paper: "#ffffff",
-  ink: "#26241f",
-  muted: "#8a867c",
-  line: "#e7e4dc",
-  ok: "#3aa267",
-  warn: "#d08a2c",
-  error: "#c4473a",
-};
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", padding: 24 },
@@ -190,11 +165,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   title: { fontSize: 20, fontWeight: "600", color: colors.ink, marginBottom: 4 },
-  body: { fontSize: 16, color: colors.ink },
   muted: { fontSize: 14, color: colors.muted, textAlign: "center" },
   error: { fontSize: 14, color: colors.error, textAlign: "center", marginTop: 8 },
-  statusRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
   button: {
     marginTop: 14,
     alignSelf: "stretch",
@@ -205,6 +177,4 @@ const styles = StyleSheet.create({
   },
   buttonBusy: { opacity: 0.6 },
   buttonText: { color: "#fff", fontSize: 15, fontWeight: "600" },
-  ghost: { backgroundColor: "transparent", borderWidth: 1, borderColor: colors.line },
-  ghostText: { color: colors.ink },
 });

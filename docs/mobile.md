@@ -6,16 +6,48 @@ so Metro only sees the app's own packages. Use `npm` / `npx` there, not bun.
 
 ```
 apps/mobile
-├── App.tsx          auth state, Convex provider, sign-in / signed-in screens
-├── src/auth.ts      sign-in through the Convex page, SecureStore, Convex JWTs
-├── src/api.ts       typed references to the functions in convex/ (types only)
-├── src/config.ts    Convex deployment (prod by default)
-└── app.json         name, package com.grillofrancesco.scriba, scheme scriba
+├── App.tsx                 auth state, Convex provider, sign-in screen
+├── src/auth.ts             sign-in through the Convex page, SecureStore, Convex JWTs
+├── src/api.ts              typed references to the functions in convex/ (types only)
+├── src/config.ts           Convex deployment (prod by default)
+├── src/notes/
+│   ├── model.ts            Note type, titles, clocks (same rules as the desktop)
+│   ├── store.ts            SQLite store (port of apps/desktop/src/store.rs)
+│   ├── merge.ts            last-write-wins merge of notes:list (port of merge_remote)
+│   ├── controller.ts       notes state, debounced saves, push queue, swipe/new/delete
+│   ├── useNotes.ts         wires the controller to expo-sqlite, Convex and the app lifecycle
+│   └── *.test.ts           unit tests (vitest, Node's built-in SQLite)
+├── src/ui/NotesScreen.tsx  pager, header, overview
+└── app.json                name, package com.grillofrancesco.scriba, scheme scriba
 ```
 
-Status: sign-in only. After signing in the app shows "Signed in" with your
-name and whether Convex accepted the session. Notes and the editor come next
-(see [android.md](android.md)).
+Status: sign-in, offline-first notes and sync. The editor is plain text for
+now; live Markdown (`@expensify/react-native-live-markdown`) comes next (see
+[android.md](android.md)).
+
+## Notes
+
+- **Swipe** left/right between notes (oldest first, like the desktop).
+  Swiping past the last note starts a new one; leaving an empty note deletes it.
+- **Header**: ▦ overview · sync dot and position · + new note · ⋯ menu
+  (delete this note, sign out).
+- **Overview**: every note as a card; tap to open, long-press to delete,
+  + to create.
+- Sync dot: green = connected and up to date, orange = connecting,
+  grey = offline (edits are kept and pushed when back online).
+- "Not synced (…)" under the header: the server refused the note (e.g. too
+  large); it is kept on the phone and retried after the next edit.
+- Read-only notes (shared with you as viewer) can't be edited.
+- **Sign out** deletes the notes stored on the phone (they stay on the
+  server); signing in with another account also starts from an empty phone.
+
+Sync follows the desktop rules ([architecture.md](architecture.md) → Sync):
+SQLite on the phone is the source of truth, every edit gets a newer clock and
+is saved after 350 ms (and immediately when the app goes to the background),
+pushes go one at a time with only the latest version of each note, the
+`notes:list` subscription is merged with last-write-wins, a version that
+lost to the server is never pushed again, and a `null` list is never taken
+as "no notes".
 
 There are two builds of the same app (same package, so one replaces the
 other on the phone):
@@ -81,7 +113,8 @@ app; shake the phone for the developer menu.
 Checks before committing (in `apps/mobile`):
 
 ```bash
-npx tsc --noEmit
+npm run typecheck
+npm test               # store, merge and controller tests
 npx expo-doctor
 ```
 
