@@ -996,7 +996,7 @@ impl Scriba {
         let glyph =
             |t: &'static str, color: Hsla| div().text_size(px(17.)).text_color(color).child(t);
         let status = Tooltip::new(self.status_text()).detail(
-            "Green: synced. Orange: connecting, offline or changes waiting to sync.              Red: sync error. Grey: local only (not signed in).",
+            "Green: synced. Orange: connecting, offline or changes waiting to sync. Red: sync error. Grey: local only (not signed in).",
         );
 
         div()

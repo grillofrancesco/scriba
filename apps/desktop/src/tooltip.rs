@@ -47,7 +47,9 @@ impl Render for Tooltip {
         // transparent padding: GPUI puts the tooltip 1 px from the cursor
         div().pt(px(16.)).pl(px(4.)).pr(px(4.)).pb(px(4.)).child(
             div()
-                .max_w(px(240.))
+                // GPUI lays tooltips out at their minimum size, which cuts
+                // a wrapped explanation to one line: give it a set width
+                .when(self.detail.is_some(), |d| d.w(px(230.)))
                 .px(px(8.))
                 .py(px(5.))
                 .flex()
