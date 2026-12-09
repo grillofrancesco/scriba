@@ -7,6 +7,7 @@ use crate::platform;
 use crate::store::{Note, Store, derive_title};
 use crate::sync::{self, PushNote, RemoteNote, SyncCmd, SyncEvent, SyncHandle, SyncStatus};
 use crate::theme;
+use crate::tooltip::Tooltip;
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight,
     Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollWheelEvent, SharedString, Task, Window, actions, canvas, div,
@@ -993,6 +994,9 @@ impl Scriba {
             }));
         let glyph =
             |t: &'static str, color: Hsla| div().text_size(px(17.)).text_color(color).child(t);
+        let status = Tooltip::new(self.status_text()).detail(
+            "Green: synced. Orange: connecting, offline or changes waiting to sync.              Red: sync error. Grey: local only (not signed in).",
+        );
 
         div()
             .id("header")
@@ -1017,12 +1021,34 @@ impl Scriba {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(icon_btn("overview").child(grid_icon).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.toggle_overview(&ToggleOverview, window, cx);
-                        },
-                    )))
-                    .child(div().size(px(7.)).rounded_full().bg(self.status_color())),
+                    .child(
+                        icon_btn("overview")
+                            .child(grid_icon)
+                            .tooltip(
+                                Tooltip::new(if self.mode == Mode::Overview {
+                                    "Back to the note"
+                                } else {
+                                    "Dashboard"
+                                })
+                                .detail("All your notes as cards.")
+                                .shortcut("Ctrl+O")
+                                .build(),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_overview(&ToggleOverview, window, cx);
+                            })),
+                    )
+                    .child(
+                        // a bigger hit area than the 7 px dot, for the tooltip
+                        div()
+                            .id("status")
+                            .size(px(15.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(div().size(px(7.)).rounded_full().bg(self.status_color()))
+                            .tooltip(status.build()),
+                    ),
             )
             // the empty middle drags the window (not the buttons: on Windows
             // the drag area is a caption, which would swallow their clicks)
@@ -1041,6 +1067,12 @@ impl Scriba {
                     .child(
                         icon_btn("new")
                             .child(glyph("+", theme::muted()))
+                            .tooltip(
+                                Tooltip::new("New note")
+                                    .detail("Starts an empty note after the last one.")
+                                    .shortcut("Ctrl+N")
+                                    .build(),
+                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.new_note_action(&NewNote, window, cx);
                             })),
@@ -1048,6 +1080,11 @@ impl Scriba {
                     .child(
                         icon_btn("close")
                             .child(glyph("×", theme::error()))
+                            .tooltip(
+                                Tooltip::new("Close Scriba")
+                                    .detail("Saves your notes, then quits.")
+                                    .build(),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.quit(cx);
                             })),

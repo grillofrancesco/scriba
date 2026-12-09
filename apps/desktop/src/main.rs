@@ -11,6 +11,7 @@ mod platform;
 mod store;
 mod sync;
 mod theme;
+mod tooltip;
 
 use gpui::{
     App, AppContext as _, Application, Bounds, WindowBackgroundAppearance, WindowBounds,

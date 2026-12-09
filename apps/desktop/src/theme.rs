@@ -78,6 +78,14 @@ pub fn error() -> Hsla {
 pub fn hover() -> Hsla {
     ca(0x26241f10)
 }
+/// Key cap background inside the (dark) tooltip.
+pub fn tooltip_key() -> Hsla {
+    ca(0xffffff26)
+}
+/// Explanation text inside the (dark) tooltip.
+pub fn tooltip_detail() -> Hsla {
+    ca(0xffffffb3)
+}
 
 pub fn heading_size(level: u8) -> f32 {
     match level {
