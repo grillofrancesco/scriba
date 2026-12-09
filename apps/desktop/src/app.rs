@@ -960,8 +960,14 @@ impl Scriba {
         }
     }
 
-    fn render_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let visible = self.header_hover || self.drag_hover || self.mode == Mode::Overview;
+    fn render_header(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // GPUI only updates element hover on mouse moves inside the window,
+        // so a cursor that leaves the window straight from the header would
+        // leave it open; the window's own hover state (re-rendered when it
+        // changes) closes it. The flags are kept: on Windows, moving onto
+        // the drag area (a caption) briefly "leaves" the client area.
+        let hovered = (self.header_hover || self.drag_hover) && window.is_window_hovered();
+        let visible = hovered || self.mode == Mode::Overview;
         let icon_btn = |id: &'static str| {
             div()
                 .id(id)
@@ -1352,7 +1358,7 @@ fn dots() -> impl IntoElement {
 }
 
 impl Render for Scriba {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body: AnyElement = match self.mode {
             Mode::Login => self.render_login(cx),
             Mode::Overview => self.render_overview(cx),
@@ -1383,7 +1389,7 @@ impl Render for Scriba {
             .child(dots())
             .child(body)
             .when(self.mode != Mode::Login, |d| {
-                d.child(self.render_header(cx))
+                d.child(self.render_header(window, cx))
             })
             .when(self.middle_drag.is_some(), |d| {
                 d.child(self.middle_drag_tracker(cx))
