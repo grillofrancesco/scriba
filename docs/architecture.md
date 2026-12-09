@@ -90,7 +90,9 @@ in on the hosted page `/sign-in` there (`convex/signIn.ts`):
      origin must be listed in the `WEB_ORIGINS` env var (also Better Auth's
      `trustedOrigins`), anything else is refused.
    - Android: `/sign-in?app_redirect=…` → `<app_redirect>?token=…`; only
-     `scriba://…` (APK) or `exp://<private-network ip>…` (Expo Go).
+     `scriba://…` (APK) or `exp://<private-network ip>…` (Expo Go). Instead
+     of redirecting, the page shows "Continue to the app" (Chrome opens an
+     app only after a tap) and "Use another account".
 3. The client trades the token at `/api/auth/one-time-token/verify` for the
    session.
 

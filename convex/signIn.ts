@@ -15,7 +15,9 @@
 // Not signed in: the page shows "Continue with Google"; Google comes back to
 // this same URL with a session cookie on this origin. Signed in: it mints a
 // one-time token (3 minutes, single use) and redirects to the client, which
-// trades it for a session at /api/auth/one-time-token/verify.
+// trades it for a session at /api/auth/one-time-token/verify. For the app the
+// redirect is a "Continue to the app" link (Chrome needs a tap to open an
+// app), next to "Use another account" (signs this browser out).
 
 import { httpAction } from "./_generated/server";
 import { createAuth, webOrigins } from "./auth";
@@ -109,10 +111,46 @@ export const signInPage = httpAction(async (ctx, req) => {
   const session = await auth.api.getSession({ headers: req.headers });
   if (session) {
     const { token } = await auth.api.generateOneTimeToken({ headers: req.headers });
-    return new Response(null, {
-      status: 302,
-      headers: { Location: destination(target, token), "Cache-Control": "no-store" },
-    });
+    const to = destination(target, token);
+    if (target.kind !== "app") {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: to, "Cache-Control": "no-store" },
+      });
+    }
+    // Chrome (and the Custom Tab the app opens) only opens another app
+    // after a tap on the page: a plain redirect to scriba:// / exp:// is
+    // silently blocked. So the app gets a "Continue" link to tap.
+    const who = session.user.name
+      ? `${escapeHtml(session.user.name)}<br><span class="muted">${escapeHtml(session.user.email)}</span>`
+      : escapeHtml(session.user.email);
+    return page(
+      200,
+      `<h1>Sign in to Scriba</h1>
+       <p class="muted">Signed in as</p>
+       <p>${who}</p>
+       <a class="btn" href="${escapeHtml(to)}">Continue to the app</a>
+       <button id="switch" class="link">Use another account</button>
+       <p id="error" class="error"></p>
+       <script>
+         const button = document.getElementById("switch");
+         button.addEventListener("click", async () => {
+           button.disabled = true;
+           try {
+             const res = await fetch("/api/auth/sign-out", {
+               method: "POST",
+               headers: { "Content-Type": "application/json" },
+               body: "{}",
+             });
+             if (!res.ok) throw new Error("Sign-out failed (" + res.status + ")");
+             location.reload();
+           } catch (e) {
+             document.getElementById("error").textContent = e instanceof Error ? e.message : String(e);
+             button.disabled = false;
+           }
+         });
+       </script>`,
+    );
   }
 
   const subtitle =
@@ -203,6 +241,12 @@ function page(status: number, body: string): Response {
     border-radius: 9px; border: 1px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer;
   }
   .btn:disabled { opacity: 0.6; cursor: default; }
+  a.btn { display: block; text-decoration: none; }
+  .link {
+    margin-top: 10px; padding: 4px; font: inherit; font-size: 14px; color: var(--muted);
+    background: none; border: none; text-decoration: underline; cursor: pointer;
+  }
+  .link:disabled { opacity: 0.6; cursor: default; }
 </style>
 </head>
 <body>

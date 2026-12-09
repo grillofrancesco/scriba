@@ -23,7 +23,10 @@ Same flow as the desktop ([architecture.md](architecture.md) → Auth):
 
 1. The app opens `https://<deployment>.convex.site/sign-in?app_redirect=<return URL>`
    in a browser tab (Custom Tab).
-2. The page signs in with Google and redirects to `<return URL>?token=<one-time token>`.
+2. The page signs in with Google, then shows "Signed in as …" with
+   **Continue to the app** (a link to `<return URL>?token=<one-time token>`)
+   and **Use another account**. The tap is needed: Chrome silently blocks a
+   page from opening an app by itself, without a tap.
    The return URL is `scriba://auth` in the APK and
    `exp://<PC's LAN ip>:8081/--/auth` in Expo Go. The page accepts `exp://`
    only for private-network addresses (192.168.x, 10.x, 172.16–31.x).
