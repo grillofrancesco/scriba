@@ -192,6 +192,10 @@ pub struct Editor {
     scroll_y: Pixels,
     scroll_to_cursor: bool,
     is_selecting: bool,
+    /// Dragging the scrollbar thumb: where in the thumb it was grabbed.
+    scroll_grab: Option<Pixels>,
+    /// Pointer over the scrollbar (it widens and darkens).
+    scrollbar_hover: bool,
     reported_version: u64,
     /// Horizontal offset while a swipe is dragging the note.
     drag_x: f32,
@@ -269,6 +273,8 @@ impl Editor {
             scroll_y: px(0.),
             scroll_to_cursor: false,
             is_selecting: false,
+            scroll_grab: None,
+            scrollbar_hover: false,
             reported_version: 0,
             drag_x: 0.,
             anim: None,
@@ -581,10 +587,43 @@ impl Editor {
         None
     }
 
+    /// The scrollbar, if the note scrolls: hit area, thumb, max scroll.
+    fn scrollbar(&self) -> Option<Scrollbar> {
+        let l = self.layout.as_ref()?;
+        Scrollbar::new(l.bounds, l.content_height, self.scroll_y)
+    }
+
+    /// Scrolls so the thumb, grabbed `grab` below its top, is under `y`.
+    fn drag_scrollbar(&mut self, y: Pixels, grab: Pixels, cx: &mut Context<Self>) {
+        let Some(sb) = self.scrollbar() else {
+            return;
+        };
+        let room = sb.track.size.height - sb.thumb.size.height;
+        if room > px(0.) {
+            let t = ((y - grab - sb.track.top()) / room).clamp(0., 1.);
+            self.scroll_y = sb.max_scroll * t;
+            cx.notify();
+        }
+    }
+
     // ----- mouse ------------------------------------------------------------
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle);
+        if let Some(sb) = self.scrollbar()
+            && sb.hit.contains(&ev.position)
+        {
+            // on the thumb: drag it from where it was grabbed; on the
+            // track: jump there (thumb centred) and keep dragging
+            let grab = if sb.thumb.top() <= ev.position.y && ev.position.y <= sb.thumb.bottom() {
+                ev.position.y - sb.thumb.top()
+            } else {
+                sb.thumb.size.height / 2.
+            };
+            self.scroll_grab = Some(grab);
+            self.drag_scrollbar(ev.position.y, grab, cx);
+            return;
+        }
         if !ev.modifiers.shift {
             match self.decoration_at(ev.position) {
                 Some(Decoration::Checkbox(o)) if self.editable() => {
@@ -628,6 +667,20 @@ impl Editor {
     /// so it keeps following the pointer outside the editor and, as the
     /// OS captures the mouse during a drag, outside the window too.
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if let Some(grab) = self.scroll_grab {
+            if ev.pressed_button == Some(MouseButton::Left) {
+                self.drag_scrollbar(ev.position.y, grab, cx);
+            } else {
+                self.scroll_grab = None;
+                cx.notify();
+            }
+            return;
+        }
+        let hover = self.scrollbar().is_some_and(|sb| sb.hit.contains(&ev.position));
+        if hover != self.scrollbar_hover {
+            self.scrollbar_hover = hover;
+            cx.notify();
+        }
         if !self.is_selecting {
             return;
         }
@@ -645,8 +698,11 @@ impl Editor {
         }
     }
 
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.is_selecting = false;
+        if self.scroll_grab.take().is_some() {
+            cx.notify();
+        }
     }
 
     fn on_scroll(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -1157,6 +1213,53 @@ impl IntoElement for EditorElement {
     }
 }
 
+/// Scrollbar geometry, in window coordinates.
+struct Scrollbar {
+    /// Where a press grabs the scrollbar: wider than the thumb, but clear
+    /// of the window's resize edge (5 px, Windows) on the right.
+    hit: Bounds<Pixels>,
+    track: Bounds<Pixels>,
+    thumb: Bounds<Pixels>,
+    max_scroll: Pixels,
+}
+
+/// Thumb right edge, from the window's right edge.
+const SCROLLBAR_RIGHT: f32 = 7.;
+const SCROLLBAR_HIT_W: f32 = 16.;
+
+impl Scrollbar {
+    fn new(bounds: Bounds<Pixels>, text_h: Pixels, scroll_y: Pixels) -> Option<Self> {
+        let view_h = bounds.size.height;
+        let max_scroll = max_scroll(text_h, view_h);
+        if max_scroll <= px(1.) {
+            return None;
+        }
+        // keep the thumb clear of the rounded window corners
+        let inset = px(theme::WINDOW_RADIUS);
+        let right = bounds.right() - px(SCROLLBAR_RIGHT);
+        let track = Bounds::new(
+            point(right - px(8.), bounds.top() + inset),
+            size(px(8.), view_h - inset * 2.),
+        );
+        let thumb_h = (track.size.height * (view_h / (max_scroll + view_h))).max(px(32.));
+        let t = (scroll_y / max_scroll).clamp(0., 1.);
+        let thumb = Bounds::new(
+            point(track.left(), track.top() + (track.size.height - thumb_h) * t),
+            size(track.size.width, thumb_h),
+        );
+        let hit = Bounds::new(
+            point(right + px(2.) - px(SCROLLBAR_HIT_W), bounds.top()),
+            size(px(SCROLLBAR_HIT_W), view_h),
+        );
+        Some(Self {
+            hit,
+            track,
+            thumb,
+            max_scroll,
+        })
+    }
+}
+
 /// How far a note `text_h` tall can scroll in a view `view_h` tall. A note
 /// that doesn't fit can scroll until its last line reaches the top third of
 /// the view, so the end of the note isn't stuck at the bottom edge.
@@ -1332,7 +1435,8 @@ fn lay_out(
 
 impl Element for EditorElement {
     type RequestLayoutState = ();
-    type PrepaintState = ();
+    /// The scrollbar's hitbox (arrow cursor over it).
+    type PrepaintState = Option<gpui::Hitbox>;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -1363,7 +1467,7 @@ impl Element for EditorElement {
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) {
+    ) -> Option<gpui::Hitbox> {
         let focused = self.editor.read(cx).focus_handle.is_focused(window);
         let editor = self.editor.read(cx);
         let text = editor.buffer.text().to_string();
@@ -1439,6 +1543,8 @@ impl Element for EditorElement {
                 ed.peek = None;
             }
         });
+        let sb = self.editor.read(cx).scrollbar()?;
+        Some(window.insert_hitbox(sb.hit, gpui::HitboxBehavior::Normal))
     }
 
     fn paint(
@@ -1447,7 +1553,7 @@ impl Element for EditorElement {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _: &mut (),
-        _: &mut (),
+        scrollbar_hitbox: &mut Option<gpui::Hitbox>,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -1459,13 +1565,16 @@ impl Element for EditorElement {
         );
         let focused = focus.is_focused(window);
 
-        if self.editor.read(cx).is_selecting {
-            let editor = self.editor.downgrade();
-            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                if phase == DispatchPhase::Bubble {
-                    let _ = editor.update(cx, |e, cx| e.on_mouse_move(ev, cx));
-                }
-            });
+        // on the window, not the element: selections and scrollbar drags
+        // keep following the pointer outside the editor and the window
+        let editor = self.editor.downgrade();
+        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+            if phase == DispatchPhase::Bubble {
+                let _ = editor.update(cx, |e, cx| e.on_mouse_move(ev, cx));
+            }
+        });
+        if let Some(hitbox) = scrollbar_hitbox {
+            window.set_cursor_style(CursorStyle::Arrow, hitbox);
         }
 
         let Some(layout) = self.editor.update(cx, |e, _| e.layout.take()) else {
@@ -1478,6 +1587,7 @@ impl Element for EditorElement {
         let placeholder = editor.placeholder;
         let scroll_y = editor.scroll_y;
         let read_only = editor.read_only;
+        let scrollbar_active = editor.scrollbar_hover || editor.scroll_grab.is_some();
         let caret_visible = editor.caret_visible;
         let origin = layout.origin;
 
@@ -1540,23 +1650,19 @@ impl Element for EditorElement {
                 }
             }
 
-            // minimal scrollbar
-            let view_h = bounds.size.height;
-            let max_scroll = max_scroll(layout.content_height, view_h);
-            let total = max_scroll + view_h;
-            if max_scroll > px(1.) {
-                // keep the thumb clear of the rounded window corners
-                let inset = px(theme::WINDOW_RADIUS);
-                let track = view_h - inset * 2.;
-                let thumb_h = (track * (view_h / total)).max(px(28.));
-                let y = bounds.top() + inset + (track - thumb_h) * (scroll_y / max_scroll);
-                window.paint_quad(
-                    fill(
-                        Bounds::new(point(bounds.right() - px(5.), y), size(px(3.), thumb_h)),
-                        theme::scrollbar(),
-                    )
-                    .corner_radii(px(1.5)),
+            if let Some(sb) = Scrollbar::new(bounds, layout.content_height, scroll_y) {
+                let active = scrollbar_active;
+                let w = if active { px(8.) } else { px(6.) };
+                let thumb = Bounds::new(
+                    point(sb.thumb.right() - w, sb.thumb.top()),
+                    size(w, sb.thumb.size.height),
                 );
+                let color = if active {
+                    theme::scrollbar_active()
+                } else {
+                    theme::scrollbar()
+                };
+                window.paint_quad(fill(thumb, color).corner_radii(w / 2.));
             }
         });
         self.editor.update(cx, |e, _| e.layout = Some(layout));

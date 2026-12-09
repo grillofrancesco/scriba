@@ -58,6 +58,10 @@ pub fn border() -> Hsla {
 pub fn scrollbar() -> Hsla {
     ca(0x26241f30)
 }
+/// Scrollbar thumb under the pointer or being dragged.
+pub fn scrollbar_active() -> Hsla {
+    ca(0x26241f60)
+}
 /// Background colour fading to transparent, top to bottom.
 pub fn header_bg() -> Background {
     linear_gradient(
