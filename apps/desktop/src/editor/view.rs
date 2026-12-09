@@ -204,7 +204,13 @@ pub struct Editor {
     /// The last whole-line copy, to paste it as a line.
     line_clipboard: Option<String>,
     pub placeholder: &'static str,
+    /// Caret blink phase; reset to visible on every caret move or edit.
+    caret_visible: bool,
+    _blink: Option<gpui::Task<()>>,
 }
+
+/// Half a blink period (time the caret stays on, then off).
+const BLINK: Duration = Duration::from_millis(530);
 
 impl EventEmitter<EditorEvent> for Editor {}
 
@@ -270,7 +276,27 @@ impl Editor {
             width: theme::WINDOW_W,
             line_clipboard: None,
             placeholder: "Start typing…",
+            caret_visible: true,
+            _blink: None,
         }
+    }
+
+    /// Shows the caret and restarts its blink cycle (called whenever the
+    /// caret moves or the text changes, so it never blinks while typing).
+    fn restart_blink(&mut self, cx: &mut Context<Self>) {
+        self.caret_visible = true;
+        self._blink = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(BLINK).await;
+                let alive = this.update(cx, |e, cx| {
+                    e.caret_visible = !e.caret_visible;
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     /// Loads another note's text (no history, caret at the end). With
@@ -293,6 +319,7 @@ impl Editor {
         self.drag_x = 0.;
         self.peek = None;
         self.anim = slide_from.map(|x| OffsetAnim::new(x, 0.35));
+        self.restart_blink(cx);
         cx.notify();
     }
 
@@ -353,6 +380,7 @@ impl Editor {
 
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.scroll_to_cursor = true;
+        self.restart_blink(cx);
         if self.buffer.version != self.reported_version {
             self.reported_version = self.buffer.version;
             cx.emit(EditorEvent::Changed);
@@ -362,6 +390,7 @@ impl Editor {
 
     fn moved(&mut self, cx: &mut Context<Self>) {
         self.scroll_to_cursor = true;
+        self.restart_blink(cx);
         cx.notify();
     }
 
@@ -591,6 +620,7 @@ impl Editor {
                 self.buffer.move_to(o, ev.modifiers.shift);
             }
         }
+        self.restart_blink(cx);
         cx.notify();
     }
 
@@ -742,6 +772,7 @@ impl Editor {
     }
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         self.buffer.select_all();
+        self.restart_blink(cx);
         cx.notify()
     }
     fn newline(&mut self, _: &Newline, _: &mut Window, cx: &mut Context<Self>) {
@@ -1420,6 +1451,7 @@ impl Element for EditorElement {
         let placeholder = editor.placeholder;
         let scroll_y = editor.scroll_y;
         let read_only = editor.read_only;
+        let caret_visible = editor.caret_visible;
         let origin = layout.origin;
 
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
@@ -1457,6 +1489,7 @@ impl Element for EditorElement {
 
             // caret
             if focused
+                && caret_visible
                 && sel.is_empty()
                 && !read_only
                 && let Some(line) = layout
