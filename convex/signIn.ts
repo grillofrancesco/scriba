@@ -6,6 +6,11 @@
 //            → http://127.0.0.1:<port>/callback?token=<one-time token>&state=…
 //   website  /sign-in?redirect_to=<url on an origin listed in WEB_ORIGINS>
 //            → <redirect_to>?token=<one-time token>
+//   Android  /sign-in?app_redirect=scriba://auth            (APK)
+//            /sign-in?app_redirect=exp://<LAN ip>:8081/--/auth  (Expo Go)
+//            → <app_redirect>?token=<one-time token>
+//            exp:// is accepted only for private-network hosts, so a link
+//            can't send the token to an Expo server on the internet.
 //
 // Not signed in: the page shows "Continue with Google"; Google comes back to
 // this same URL with a session cookie on this origin. Signed in: it mints a
@@ -17,15 +22,45 @@ import { createAuth, webOrigins } from "./auth";
 
 type Target =
   | { kind: "desktop"; port: number; state: string }
-  | { kind: "web"; url: URL };
+  | { kind: "web"; url: URL }
+  | { kind: "app"; url: URL };
+
+/** 127.x, 10.x, 172.16–31.x, 192.168.x, localhost. */
+function isPrivateHost(host: string): boolean {
+  if (host === "localhost") return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function parseAppRedirect(value: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol === "scriba:") return url;
+  if (url.protocol === "exp:" && isPrivateHost(url.hostname)) return url;
+  return null;
+}
 
 function parseTarget(params: URLSearchParams): Target | null {
   const port = params.get("port");
   const state = params.get("state");
   const redirectTo = params.get("redirect_to");
+  const appRedirect = params.get("app_redirect");
+
+  const given = [port !== null || state !== null, redirectTo !== null, appRedirect !== null];
+  if (given.filter(Boolean).length !== 1) return null;
+
+  if (appRedirect !== null) {
+    const url = parseAppRedirect(appRedirect);
+    return url ? { kind: "app", url } : null;
+  }
 
   if (port !== null || state !== null) {
-    if (redirectTo !== null) return null;
     const p = Number(port);
     if (!/^\d+$/.test(port ?? "") || p < 1024 || p > 65535) return null;
     if (!state || !/^[A-Za-z0-9_-]{8,128}$/.test(state)) return null;
@@ -83,7 +118,9 @@ export const signInPage = httpAction(async (ctx, req) => {
   const subtitle =
     target.kind === "desktop"
       ? "Sign in to connect the desktop app to your account."
-      : "Your notes, synced across devices.";
+      : target.kind === "app"
+        ? "Sign in to connect the Android app to your account."
+        : "Your notes, synced across devices.";
   const error = params.get("error");
   return page(
     200,
