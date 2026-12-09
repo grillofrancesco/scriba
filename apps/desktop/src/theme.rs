@@ -10,8 +10,9 @@ pub const MONO_FONT: &str = "JetBrains Mono";
 pub const FONT_SIZE: f32 = 15.0;
 pub const LINE_HEIGHT: f32 = 1.55;
 pub const PAD_X: f32 = 22.0;
-/// Text starts right below the (floating) header.
-pub const PAD_TOP: f32 = HEADER_H;
+/// The header floats over the text and only shows on hover, so the text
+/// starts near the top instead of below it.
+pub const PAD_TOP: f32 = 14.0;
 pub const PAD_BOTTOM: f32 = 28.0;
 
 pub const WINDOW_W: f32 = 380.0;
