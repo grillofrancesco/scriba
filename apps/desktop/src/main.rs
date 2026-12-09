@@ -8,9 +8,11 @@ mod editor;
 mod fonts;
 mod ipc;
 mod platform;
+mod shortcuts;
 mod store;
 mod sync;
 mod theme;
+mod tooltip;
 
 use gpui::{
     App, AppContext as _, Application, Bounds, WindowBackgroundAppearance, WindowBounds,

@@ -7,9 +7,10 @@ use crate::platform;
 use crate::store::{Note, Store, derive_title};
 use crate::sync::{self, PushNote, RemoteNote, SyncCmd, SyncEvent, SyncHandle, SyncStatus};
 use crate::theme;
+use crate::tooltip::Tooltip;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla,
-    MouseButton, ScrollDelta, ScrollWheelEvent, SharedString, Task, Window, actions, canvas, div,
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight,
+    Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollWheelEvent, SharedString, Task, Window, actions, canvas, div,
     fill, point, prelude::*, px, size,
 };
 use std::collections::HashMap;
@@ -35,6 +36,7 @@ pub fn bindings() -> Vec<gpui::KeyBinding> {
         K::new("ctrl-pagedown", NextNote, None),
         K::new("ctrl-pageup", PrevNote, None),
         K::new("ctrl-n", NewNote, None),
+        K::new("ctrl-d", ToggleOverview, None),
         K::new("ctrl-o", ToggleOverview, None),
         K::new("escape", CloseOverview, None),
         K::new("ctrl-shift-backspace", DeleteNote, None),
@@ -132,6 +134,8 @@ pub struct Scriba {
     login: LoginState,
     gesture: Gesture,
     swipe_release: Option<Task<()>>,
+    /// Window x where a middle-button (wheel click) drag started.
+    middle_drag: Option<f32>,
     pending_save: bool,
     save_task: Option<Task<()>>,
     rt: tokio::runtime::Handle,
@@ -194,6 +198,7 @@ impl Scriba {
             login: LoginState::Idle,
             gesture: Gesture::default(),
             swipe_release: None,
+            middle_drag: None,
             pending_save: false,
             save_task: None,
             rt,
@@ -773,11 +778,23 @@ impl Scriba {
         if self.mode != Mode::Editor || (!self.gesture.swiping && d.x.abs() <= d.y.abs()) {
             return;
         }
+        if self.middle_drag.is_some() {
+            return;
+        }
         // the note follows the fingers with its neighbour beside it; the
         // switch happens on release
+        let acc = self.gesture.acc_x + d.x;
+        self.swipe_to(acc, now, cx);
+        self.swipe_release = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SWIPE_RELEASE).await;
+            let _ = this.update(cx, |this, cx| this.end_swipe(cx));
+        }));
+    }
+
+    /// Drags the note `acc` px sideways (its neighbour peeking in beside it).
+    fn swipe_to(&mut self, acc: f32, now: Instant, cx: &mut Context<Self>) {
         self.gesture.swiping = true;
-        self.gesture.acc_x += d.x;
-        let acc = self.gesture.acc_x;
+        self.gesture.acc_x = acc;
         self.gesture.samples.push((now, acc));
         self.gesture
             .samples
@@ -790,10 +807,38 @@ impl Scriba {
             acc * SWIPE_RUBBER
         };
         self.editor.update(cx, |e, cx| e.set_drag(dx, peek, cx));
-        self.swipe_release = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SWIPE_RELEASE).await;
-            let _ = this.update(cx, |this, cx| this.end_swipe(cx));
-        }));
+    }
+
+    /// Wheel click pressed: the note follows the mouse until release.
+    fn middle_down(&mut self, ev: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.mode != Mode::Editor || self.gesture.swiping {
+            return;
+        }
+        self.gesture = Gesture::default();
+        self.middle_drag = Some(f32::from(ev.position.x));
+        cx.notify();
+    }
+
+    fn middle_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(x0) = self.middle_drag else {
+            return;
+        };
+        if ev.pressed_button != Some(MouseButton::Middle) {
+            // released somewhere we didn't hear about
+            return self.middle_up(cx);
+        }
+        let dx = f32::from(ev.position.x) - x0;
+        if !self.gesture.swiping && dx.abs() < 3. {
+            return;
+        }
+        self.swipe_to(dx, Instant::now(), cx);
+    }
+
+    fn middle_up(&mut self, cx: &mut Context<Self>) {
+        if self.middle_drag.take().is_some() && self.gesture.swiping {
+            self.end_swipe(cx);
+        }
+        cx.notify();
     }
 
     /// Fingers lifted: switch note if dragged far enough, else snap back.
@@ -917,8 +962,14 @@ impl Scriba {
         }
     }
 
-    fn render_header(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let visible = self.header_hover || self.drag_hover || self.mode == Mode::Overview;
+    fn render_header(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // GPUI only updates element hover on mouse moves inside the window,
+        // so a cursor that leaves the window straight from the header would
+        // leave it open; the window's own hover state (re-rendered when it
+        // changes) closes it. The flags are kept: on Windows, moving onto
+        // the drag area (a caption) briefly "leaves" the client area.
+        let hovered = (self.header_hover || self.drag_hover) && window.is_window_hovered();
+        let visible = hovered || self.mode == Mode::Overview;
         let icon_btn = |id: &'static str| {
             div()
                 .id(id)
@@ -944,6 +995,9 @@ impl Scriba {
             }));
         let glyph =
             |t: &'static str, color: Hsla| div().text_size(px(17.)).text_color(color).child(t);
+        let status = Tooltip::new(self.status_text()).detail(
+            "Green: synced. Orange: connecting, offline or changes waiting to sync. Red: sync error. Grey: local only (not signed in).",
+        );
 
         div()
             .id("header")
@@ -968,12 +1022,34 @@ impl Scriba {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(icon_btn("overview").child(grid_icon).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.toggle_overview(&ToggleOverview, window, cx);
-                        },
-                    )))
-                    .child(div().size(px(7.)).rounded_full().bg(self.status_color())),
+                    .child(
+                        icon_btn("overview")
+                            .child(grid_icon)
+                            .tooltip(
+                                Tooltip::new(if self.mode == Mode::Overview {
+                                    "Back to the note"
+                                } else {
+                                    "Dashboard"
+                                })
+                                .detail("All your notes as cards, plus the shortcuts.")
+                                .shortcut("Ctrl+D")
+                                .build(),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_overview(&ToggleOverview, window, cx);
+                            })),
+                    )
+                    .child(
+                        // a bigger hit area than the 7 px dot, for the tooltip
+                        div()
+                            .id("status")
+                            .size(px(15.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(div().size(px(7.)).rounded_full().bg(self.status_color()))
+                            .tooltip(status.build()),
+                    ),
             )
             // the empty middle drags the window (not the buttons: on Windows
             // the drag area is a caption, which would swallow their clicks)
@@ -992,6 +1068,12 @@ impl Scriba {
                     .child(
                         icon_btn("new")
                             .child(glyph("+", theme::muted()))
+                            .tooltip(
+                                Tooltip::new("New note")
+                                    .detail("Starts an empty note after the last one.")
+                                    .shortcut("Ctrl+N")
+                                    .build(),
+                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.new_note_action(&NewNote, window, cx);
                             })),
@@ -999,11 +1081,41 @@ impl Scriba {
                     .child(
                         icon_btn("close")
                             .child(glyph("×", theme::error()))
+                            .tooltip(
+                                Tooltip::new("Close Scriba")
+                                    .detail("Saves your notes, then quits.")
+                                    .build(),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.quit(cx);
                             })),
                     ),
             )
+    }
+
+    /// While a wheel-click drag is in progress, follows the mouse even
+    /// outside the window (element listeners only fire while hovered).
+    fn middle_drag_tracker(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity().downgrade();
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                let t = this.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble {
+                        let _ = t.update(cx, |this, cx| this.middle_move(ev, cx));
+                    }
+                });
+                let t = this.clone();
+                window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Bubble && ev.button == MouseButton::Middle {
+                        let _ = t.update(cx, |this, cx| this.middle_up(cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
     }
 
     fn render_overview(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -1141,6 +1253,7 @@ impl Scriba {
                     .children(cards)
                     .child(new_card),
             )
+            .child(crate::shortcuts::panel())
             .child(
                 div()
                     .mt(px(16.))
@@ -1284,7 +1397,7 @@ fn dots() -> impl IntoElement {
 }
 
 impl Render for Scriba {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body: AnyElement = match self.mode {
             Mode::Login => self.render_login(cx),
             Mode::Overview => self.render_overview(cx),
@@ -1311,10 +1424,14 @@ impl Render for Scriba {
             .on_action(cx.listener(Self::close_overview))
             .on_action(cx.listener(Self::delete_note))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_down))
             .child(dots())
             .child(body)
             .when(self.mode != Mode::Login, |d| {
-                d.child(self.render_header(cx))
+                d.child(self.render_header(window, cx))
+            })
+            .when(self.middle_drag.is_some(), |d| {
+                d.child(self.middle_drag_tracker(cx))
             })
             .when(self.mode == Mode::Login, |d| {
                 // the login screen still needs a drag handle

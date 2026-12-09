@@ -10,8 +10,9 @@ pub const MONO_FONT: &str = "JetBrains Mono";
 pub const FONT_SIZE: f32 = 15.0;
 pub const LINE_HEIGHT: f32 = 1.55;
 pub const PAD_X: f32 = 22.0;
-/// Text starts right below the (floating) header.
-pub const PAD_TOP: f32 = HEADER_H;
+/// The header floats over the text and only shows on hover, so the text
+/// starts near the top instead of below it.
+pub const PAD_TOP: f32 = 14.0;
 pub const PAD_BOTTOM: f32 = 28.0;
 
 pub const WINDOW_W: f32 = 380.0;
@@ -58,6 +59,10 @@ pub fn border() -> Hsla {
 pub fn scrollbar() -> Hsla {
     ca(0x26241f30)
 }
+/// Scrollbar thumb under the pointer or being dragged.
+pub fn scrollbar_active() -> Hsla {
+    ca(0x26241f60)
+}
 /// Background colour fading to transparent, top to bottom.
 pub fn header_bg() -> Background {
     linear_gradient(
@@ -77,6 +82,14 @@ pub fn error() -> Hsla {
 }
 pub fn hover() -> Hsla {
     ca(0x26241f10)
+}
+/// Key cap background inside the (dark) tooltip.
+pub fn tooltip_key() -> Hsla {
+    ca(0xffffff26)
+}
+/// Explanation text inside the (dark) tooltip.
+pub fn tooltip_detail() -> Hsla {
+    ca(0xffffffb3)
 }
 
 pub fn heading_size(level: u8) -> f32 {

@@ -172,6 +172,7 @@ impl Buffer {
         self.text.replace_range(range.clone(), new);
         self.sel = Selection::caret(range.start + new.len());
         self.goal_x = None;
+        self.renumber_lists();
         self.version += 1;
     }
 
@@ -181,7 +182,80 @@ impl Buffer {
         self.text.replace_range(range, new);
         self.sel = sel;
         self.goal_x = None;
+        self.renumber_lists();
         self.version += 1;
+    }
+
+    /// Renumbers ordered lists so every item is the previous one + 1 (the
+    /// first item keeps its number), after an item is added, removed or
+    /// moved. Part of the edit's undo step; keeps the selection in place.
+    ///
+    /// A list is a run of `N. ` / `N) ` lines at the same indentation;
+    /// deeper lines (nested lists, bullets) don't interrupt it, while a
+    /// blank line, a shallower line or other text at its indentation ends
+    /// it. Code blocks are left alone.
+    fn renumber_lists(&mut self) {
+        let mut fixes: Vec<(Range<usize>, String)> = Vec::new();
+        // (indent, expected next number) of the open lists, outermost first
+        let mut open: Vec<(usize, u64)> = Vec::new();
+        let mut in_fence = false;
+        let mut at = 0;
+        for line in self.text.split('\n') {
+            let start = at;
+            at += line.len() + 1;
+            let body = line.trim_start_matches([' ', '\t']);
+            if body.starts_with("```") {
+                in_fence = !in_fence;
+                open.clear();
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            if body.is_empty() {
+                open.clear();
+                continue;
+            }
+            let indent = line.len() - body.len();
+            while open.last().is_some_and(|(i, _)| *i > indent) {
+                open.pop();
+            }
+            match ordered_number(body) {
+                Some((digits, n)) => match open.last_mut() {
+                    Some((i, next)) if *i == indent => {
+                        if n != *next {
+                            let at = start + indent;
+                            fixes.push((at..at + digits, next.to_string()));
+                        }
+                        *next += 1;
+                    }
+                    _ => open.push((indent, n + 1)),
+                },
+                None => {
+                    if open.last().is_some_and(|(i, _)| *i == indent) {
+                        open.pop();
+                    }
+                }
+            }
+        }
+        // back to front, so the earlier ranges stay valid
+        for (r, new) in fixes.into_iter().rev() {
+            let delta = new.len() as isize - r.len() as isize;
+            let fix = |p: usize| {
+                if p >= r.end {
+                    p.saturating_add_signed(delta)
+                } else if p > r.start {
+                    p.min(r.start + new.len())
+                } else {
+                    p
+                }
+            };
+            self.sel = Selection {
+                anchor: fix(self.sel.anchor),
+                head: fix(self.sel.head),
+            };
+            self.text.replace_range(r, &new);
+        }
     }
 
     pub fn insert(&mut self, s: &str) {
@@ -574,6 +648,19 @@ impl Buffer {
     }
 }
 
+/// `N. ` / `N) ` at the start of `body` (no indentation): (digit count, N).
+fn ordered_number(body: &str) -> Option<(usize, u64)> {
+    let digits = body.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0 || digits > 9 {
+        return None;
+    }
+    let after = &body[digits..];
+    if !(after.starts_with(". ") || after.starts_with(") ")) {
+        return None;
+    }
+    Some((digits, body[..digits].parse().ok()?))
+}
+
 /// For list-like lines returns (prefix to repeat on Enter, length of the
 /// current line's marker including indentation).
 pub fn list_prefix(line: &str) -> Option<(String, usize)> {
@@ -681,6 +768,35 @@ mod tests {
         assert_eq!(b.text(), "[x] done\n[] ");
         b.newline(); // empty task ends the list
         assert_eq!(b.text(), "[x] done\n");
+    }
+
+    #[test]
+    fn ordered_lists_renumber() {
+        // Enter in the middle shifts the following items
+        let mut b = buf("1. a\n2. b\n3. c", 4, 4);
+        b.newline();
+        assert_eq!(b.text(), "1. a\n2. \n3. b\n4. c");
+        assert_eq!(b.cursor(), 8);
+        // removing an item closes the gap
+        let mut b = buf("1. a\n2. b\n3. c", 4, 9);
+        b.backspace(false);
+        assert_eq!(b.text(), "1. a\n2. c");
+        // the first item sets the start; nested lists count on their own
+        let mut b = buf("4. a\n  1. x\n    - y\n  5. z\n9. b", 0, 0);
+        b.insert("");
+        assert_eq!(b.text(), "4. a\n  1. x\n    - y\n  2. z\n5. b");
+        // a blank line or text at the same level starts a new list
+        let mut b = buf("1. a\n\n7. b\npara\n3) c", 0, 0);
+        b.insert("");
+        assert_eq!(b.text(), "1. a\n\n7. b\npara\n3) c");
+        // 9 -> 10 grows the line; the caret after it follows
+        let mut b = buf("8. a\n9. b\n1. c", 14, 14);
+        b.insert("!");
+        assert_eq!(b.text(), "8. a\n9. b\n10. c!");
+        assert_eq!(b.cursor(), 16);
+        // all in one undo step
+        b.undo();
+        assert_eq!(b.text(), "8. a\n9. b\n1. c");
     }
 
     #[test]
