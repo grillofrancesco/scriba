@@ -191,6 +191,7 @@ the notes and the session, as long as the signing key doesn't change.
 | Problem | Fix |
 | --- | --- |
 | `Filename longer than 260 characters` / CMake path errors | clone to a short path such as `C:\src\scriba`; or enable long paths (`New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force`, admin) |
+| `ninja: error: mkdir(…): No such file or directory` in `buildCMake…` (even from a short path with long paths enabled) | the `ninja.exe` bundled with the SDK's CMake 3.22.1 (1.10.2) ignores long paths, and React Native's C++ object paths reach ~310 characters. Replace it with ninja ≥ 1.12 (e.g. the one in Visual Studio, `…\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe`, or from [ninja-build releases](https://github.com/ninja-build/ninja/releases)): copy it over `%LOCALAPPDATA%\Android\Sdk\cmake\3.22.1\bin\ninja.exe` (keep the old one), delete `android\app\.cxx` and build again |
 | `JAVA_HOME is not set` / wrong Java version | set `$env:JAVA_HOME` as above; `java -version` must say 17 |
 | `SDK location not found` | set `$env:ANDROID_HOME`, or create `android\local.properties` with `sdk.dir=C:\\Users\\<you>\\AppData\\Local\\Android\\Sdk` |
 | Licences not accepted | `& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" --licenses` (install *Android SDK Command-line Tools* in Android Studio first) |
